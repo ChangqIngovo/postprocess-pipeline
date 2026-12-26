@@ -4,6 +4,9 @@ How does the same rotating disc appear in H I, Hα and starlight?
 This Python pipeline projects gas cells and stellar populations along the same
 line of sight at each requested inclination. Each band yields **one FITS image and one integrated spectrum**.
 
+[Optical maps and colours (PDF)](examples/optical.pdf) ·
+[Inclination comparison (PDF)](examples/inclinations.pdf) ·
+[Integrated colours (CSV)](examples/colours.csv) ·
 [View the eight image–spectrum pairs](examples/observation/preview.png) ·
 [Download the synthetic input](examples/disc.npz) ·
 [Browse the FITS files](examples/observation) ·
@@ -56,22 +59,60 @@ is measured from the disc normal. Use 0 for face-on, 90 for edge-on
 python -m postprocess check examples/disc.npz -i 0 45 75 90 --dust
 python -m postprocess observe examples/disc.npz --bands hi ha -i 37.5 --out out-tilted
 python -m postprocess observe examples/disc.npz --bands all --inclination 0 45 75 90 --dust --beam 8 --sigma 5 --out out-views
-python examples/compare.py out-views
 ```
 
 A single angle writes directly to the requested folder. Multiple angles
 produce `i0/`, `i45/`, `i75/` and `i90/` in this example. Each folder contains
-its own maps, spectra, summary and preview. The optional comparison script
-reads the H I spectra and the available H I, Hα, g and Ks images from the
-centred demo outputs. It creates `inclinations.png` in the parent folder.
+its own maps, spectra, summary and preview. The parent folder contains the
+comparison figures in PDF and PNG. A run with only optical bands also works.
 
 ![The sample at four inclinations](examples/inclinations.png)
 
-All four columns span 36 kpc. Each image row shares a single display stretch.
-Spectra are normalised to their own peaks for comparison. The FITS spectra
+All columns share the same physical field of view. Each row has one colour
+scale. The line profiles in this comparison are normalised to their own peaks. The FITS spectra
 retain their physical units. At 0°, 45°, 75° and 90°, the H I flux-weighted
 velocity dispersions are 11.5, 105.2, 143.3 and 148.4 km/s, respectively.
 The integrated H I flux is 212.224 Jy km/s in every view.
+
+## Optical light and colours
+
+Use `--bands visible` for the SDSS g, r and i bands alone, or `--bands all`
+to include the lines and near-infrared bands. The optical images trace
+stellar light. Hα emission is a separate measurement.
+
+![Optical continuum, surface brightness and AB colour maps](examples/optical.png)
+
+Rows show the SDSS colour composite, the g, r and i surface brightnesses,
+then g−r and r−i in AB magnitudes. Annotations marked *total* refer to
+the full aperture. For this dust-attenuated test disc the integrated g−r
+changes from 0.493 mag face-on to 0.687 mag edge-on. This depends on the
+assumed stellar populations and dust distribution.
+
+### Replot existing observations
+
+The `plot` command reads an observation folder or a parent folder containing
+inclinations. It needs no input snapshot, template cache or H I file.
+
+```bash
+python -m postprocess plot out-views
+python -m postprocess plot out-views/i45
+```
+
+The command regenerates the figures and derived colours in that folder.
+It preserves the original band FITS files. It can use only the filters
+previously observed. If the original run lacks g, r or i, generate a new
+observation with the missing bands.
+
+| Product | Contents |
+|---|---|
+| `preview.png`, `preview.pdf` | All measured maps and full-aperture spectra for one inclination, with physical units |
+| `inclinations.png`, `inclinations.pdf` | Shared bands for multiple views, with overlaid gas profiles when present |
+| `optical.png`, `optical.pdf` | Available optical maps, three-band RGB if possible, and the available colours |
+| `g-r.fits`, `r-i.fits` | Per-view colour images with `BUNIT=mag`, `MAGSYS=AB` and the integrated colour in `COLINT` when defined |
+| `colours.csv` | Integrated colours in AB mag by inclination in degrees, when a pair of filters is available |
+
+The top-level comparison uses the bands shared by every view. For a multi-angle
+run, each subdirectory retains all of its individual band images and spectra.
 
 ## Choose a measurement
 
@@ -159,14 +200,14 @@ to the NPZ schema or add a reader in [quokka.py](postprocess/quokka.py).
 
 ## Read the products
 
-Each file has a primary image indexed as `[sky height, x]` and a `SPECTRUM` table.
+Each original band file has a primary image indexed as `[sky height, x]` and a `SPECTRUM` table.
 The linear spatial coordinates are in kpc. The FITS header records the
 inclination in degrees (`INCLIN`) and the receding direction (`LOSY`, `LOSZ`).
 The vertical coordinate runs from −y at 0° to +z at 90°. The line spectra contain velocity
 centres and channel-averaged flux density. The continuum records the received
 stellar spectrum over the filter range and the separate response curve.
 `summary.json` gives integrated fluxes, units and run settings.
-`preview.png` uses an independent asinh stretch in each band.
+`preview.png` labels the projected coordinates X and h in kpc and the map intensity on a separate colour bar. A scale bar marks a physical length in each panel.
 
 ~~~python
 from astropy.io import fits
@@ -213,8 +254,16 @@ qsub -P PROJECT -l storage=gdata/PROJECT -v INCLINATION=0:45:75:90 examples/gadi
 
 Omit `-v INCLINATION=...` to use the original edge-on view. A single angle,
 e.g. `-v INCLINATION=30`, also works. For several angles, the PBS script
-runs the comparison script automatically. It loads the same Python module, runs offline on one CPU and
+generates the comparisons automatically. It loads the same Python module, runs offline on one CPU and
 writes to `out-JOBID`. Production snapshots need more memory because the
 reader holds the leaf arrays in memory.
+
+To regenerate figures in an existing output directory, pass its path in
+`PLOT_DIR`. Substitute your actual job directory for `out-JOBID`. This
+runs only the plotting command on the compute node.
+
+```bash
+qsub -P PROJECT -l storage=gdata/PROJECT -v PLOT_DIR=out-JOBID examples/gadi.pbs
+```
 
 ![Eight edge-on maps and their spectra](examples/observation/preview.png)

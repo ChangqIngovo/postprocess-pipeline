@@ -160,6 +160,49 @@ The products are noise-free. They contain the spatially integrated spectrum
 and the band-integrated image, with no per-pixel spectral cube. Maps store
 flux per pixel. The spatial PSF conserves total flux within the padded field.
 
+### Figure units and optical colours
+
+The original maps contain flux **per pixel**. The figures divide by the
+angular area of a pixel computed from its physical size and distance.
+In the small-angle limit this area in square arcseconds is
+
+$$
+A_{\rm pix}=\left(\frac{180\times3600}{\pi}\right)^2
+\frac{|\Delta X\,\Delta h|}{D^2},
+$$
+
+where both projected lengths and the distance are in the same units.
+The line images show velocity-integrated flux per square arcsecond.
+The continuous stellar maps use AB surface brightness. If $f_b$ is the
+pixel flux density in Jy in filter $b$, we compute
+
+$$
+\mu_b=-2.5\log_{10}\left(\frac{f_b}{3631\,A_{\rm pix}}\right),
+\qquad g-r=-2.5\log_{10}(f_g/f_r).
+$$
+
+The r−i calculation uses the same AB convention, following [Hogg,
+arXiv:2206.00989, Eqs. 15–16](https://arxiv.org/abs/2206.00989).
+The two images must share the spatial grid, distance, viewing direction,
+PSF and attenuation settings. We calculate the integrated colour from
+the ratio of the two summed fluxes. Nonpositive or nonfinite pixel fluxes
+give undefined colours, stored as NaN.
+
+[photometry.py](postprocess/photometry.py) assigns i, r and g to red, green
+and blue, respectively. We use one asinh stretch of the mean intensity
+following [Lupton et al., astro-ph/0312483](https://arxiv.org/abs/astro-ph/0312483).
+The white point is the 99.8th percentile of the pooled positive mean
+intensities per square arcsecond. The softening scale is 1/20 of that
+value. All channels share a multiplier, including at saturation.
+
+In the comparison figures a single scale applies to each row. For the
+colour panels only, we mask pixels where either input is at or below
+$10^{-4}$ of that filter's peak across the plotted views. We round the
+0.2 and 99.8 percentiles of the remaining colours outwards in steps of
+0.1 mag for the colour bar. These display choices leave the FITS values
+and integrated photometry unchanged. The line profiles in the inclination
+comparison are peak-normalised. The individual previews retain absolute units.
+
 ## 5. QUOKKA data and validation
 
 The AMR and particle conventions follow [Wibking & Krumholz, arXiv:2110.01792](https://arxiv.org/abs/2110.01792)

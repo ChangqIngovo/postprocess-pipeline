@@ -10,10 +10,11 @@ module load python3/3.11.7
 unset PYTHONHOME PYTHONPATH VIRTUAL_ENV
 set -u
 export MPLBACKEND=Agg OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+# Reuse a completed observation without rebuilding stellar or gas emission.
+if [[ -n "${PLOT_DIR:-}" ]]; then
+    exec .venv-gadi/bin/python -m postprocess plot "$PLOT_DIR"
+fi
 # Pass -v INCLINATION=0:45:90 for a sequence of views.
 IFS=: read -ra angles <<< "${INCLINATION:-90}"
 .venv-gadi/bin/python -m postprocess observe examples/disc.npz \
     --inclination "${angles[@]}" --bands all --dust --beam 8 --sigma 5 --out "out-$PBS_JOBID"
-if [[ ! -f "out-$PBS_JOBID/hi.fits" ]]; then
-    .venv-gadi/bin/python examples/compare.py "out-$PBS_JOBID"
-fi

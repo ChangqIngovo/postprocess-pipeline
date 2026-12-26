@@ -29,6 +29,8 @@ def parse(argv):
     prep = cmds.add_parser("prepare", help="cache the BC03 stellar templates")
     prep.add_argument("--archive", type=Path, help="local BC03 tar.gz for offline use")
     prep.add_argument("--ssp", type=Path, default=CACHE)
+    plot = cmds.add_parser("plot", help="rebuild figures and optical colours from saved FITS")
+    plot.add_argument("folder", type=Path)
     check = cmds.add_parser("check", help="list bands allowed by the input fields")
     obs = cmds.add_parser("observe", help="write FITS maps and integrated spectra")
     for cmd in (check, obs):
@@ -114,11 +116,16 @@ def observe(snapshot, bands, args, folder):
         meta["bands"][band] = output.write(folder / f"{band}.fits", band, pixels, edges,
                                             axis, flux, response, args)
     (folder / "summary.json").write_text(json.dumps(meta, indent=2, default=str) + "\n")
-    output.preview(folder, bands, angle)
 
 
 def run(args):
     """Require an explicit selection and publish the output directory only on success."""
+    if args.action == "plot":
+        from .plots import plot
+
+        plot(args.folder)
+        print(f"Updated figures in {args.folder}")
+        return
     if args.action == "prepare":
         from . import ssp
 
@@ -170,6 +177,8 @@ def run(args):
     if args.dust and bands == ["hi"]:
         print("Dust has no effect on the optically thin H I model.")
     args.out.parent.mkdir(parents=True, exist_ok=True)
+    from .plots import plot
+
     with TemporaryDirectory(dir=args.out.parent) as tmp:
         folder = Path(tmp) / "products"
         for angle in angles:
@@ -180,6 +189,7 @@ def run(args):
             settings.inclination = angle
             settings.out = args.out / target.relative_to(folder)
             observe(data, bands, settings, target)
+        plot(folder)
         folder.rename(args.out)
     print(f"Saved {len(bands)} bands at {len(angles)} inclination(s) to {args.out}")
 

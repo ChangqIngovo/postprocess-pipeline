@@ -1,6 +1,5 @@
-"""FITS images, physical spectra and a compact visual check."""
+"""FITS images and physical spectra."""
 
-import numpy as np
 from astropy.io import fits
 
 from .view import direction
@@ -45,50 +44,3 @@ def write(path, band, pixels, edges, axis, density, response, args):
     table = fits.BinTableHDU.from_columns(columns, name="SPECTRUM")
     fits.HDUList([primary, table]).writeto(path, checksum=True)
     return {"flux": float(pixels.sum()), "unit": image_unit, "samples": len(axis)}
-
-
-def preview(folder, bands, angle=90):
-    """Draw each map and its integrated spectrum from the saved FITS data."""
-    from matplotlib.figure import Figure
-    from matplotlib.colors import AsinhNorm
-    from matplotlib.ticker import MaxNLocator
-
-    names = {"hi": "H I  21 cm", "ha": "Hα", "Ks": "2MASS  Ks"}
-    colors = {"hi": "#256e96", "ha": "#b34036", "g": "#168576", "r": "#935531", "i": "#8e4564"}
-    shape = fits.getheader(folder / f"{bands[0]}.fits")
-    ratio = shape["NAXIS2"] / shape["NAXIS1"]  # image height relative to width
-    height = np.clip(5 * ratio + 0.8, 2.3, 5.8)  # retain space for long spectra
-    fig = Figure(figsize=(12, height * len(bands) + 0.7), layout="constrained")
-    axes = fig.subplots(len(bands), 2, squeeze=False, width_ratios=[1.8 if ratio < 0.55 else 1, 1])
-    ylabel = {0: "−y", 90: "z"}.get(angle, "Sky height")
-    for band, (left, right) in zip(bands, axes):
-        with fits.open(folder / f"{band}.fits") as hdus:
-            im, h = hdus[0].data, hdus[0].header
-            spec = hdus[1].data
-            label = names.get(band, ("SDSS  " if band in "gri" else "2MASS  ") + band)
-            bounds = []
-            for i in (1, 2):
-                start = h[f"CRVAL{i}"] - h[f"CDELT{i}"] / 2  # lower pixel edge, kpc
-                bounds.extend([start, start + h[f"NAXIS{i}"] * h[f"CDELT{i}"]])
-            peak = im.max() or 1.0
-            cmap = "magma" if band != "hi" else "inferno"
-            left.imshow(im, origin="lower", extent=bounds, cmap=cmap, aspect="equal",
-                        norm=AsinhNorm(peak / 150, vmin=0, vmax=peak))
-            left.set_title(label, loc="left", weight="bold")
-            left.set_title(f"Σ = {im.sum():.4g} {h['BUNIT']}", loc="right", fontsize=10)
-            left.set(xlabel="x  [kpc]", ylabel=ylabel + "  [kpc]")
-            left.yaxis.set_major_locator(MaxNLocator(4))
-            line = band in ("hi", "ha")
-            axis = spec.field(0) if line else spec.field(0) / 1e4  # Å to µm
-            scale = {"hi": 1, "ha": 1e14}.get(band, 1e13)  # display units only
-            right.plot(axis, spec["FLUX"] * scale, color=colors.get(band, "#65449c"), lw=1)
-            flux_label = {"hi": "Flux density  [Jy]", "ha": r"$10^{-14}$ erg s$^{-1}$ cm$^{-2}$ (km/s)$^{-1}$"}
-            right.set_ylabel(flux_label.get(band, r"$10^{-13}$ erg s$^{-1}$ cm$^{-2}$ Å$^{-1}$"), fontsize=9)
-            right.set_xlabel("Velocity  [km/s]" if line else "Wavelength  [µm]")
-            right.spines[["right", "top"]].set_visible(False)
-            right.set_ylim(bottom=0)
-            right.margins(x=0)
-            right.grid(axis="y", alpha=0.22)
-    view = {0: "Face-on", 90: "Edge-on"}.get(angle, "Inclined")
-    fig.suptitle(f"{view}   ·   i = {angle:g}°      /      Full-aperture spectra", weight="bold", size=15)
-    fig.savefig(folder / "preview.png", dpi=145)
