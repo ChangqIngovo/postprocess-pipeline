@@ -2,9 +2,7 @@
 
 import numpy as np
 from astropy import units as u
-from dust_extinction.parameter_averages import CCM89
 from scipy.interpolate import RegularGridInterpolator, interp1d
-from speclite.filters import load_filter
 
 FILTERS = {
     "g": "sdss2010-g",
@@ -46,6 +44,8 @@ def load(path):
 
 def transmission(wave, av):
     """Return the CCM89 screen transmission for broadcastable Å and A_V arrays."""
+    from dust_extinction.parameter_averages import CCM89
+
     av = np.asarray(av, dtype=float)
     if not np.isfinite(av).all() or np.any(av < 0):
         raise ValueError("A_V must be finite and non-negative.")
@@ -84,6 +84,8 @@ def continuum(data, bands, grid, distance, dust=False):
     age in Myr and absolute metallicity. Distance is in Mpc. Fλ is the
     spectrum reaching the observer before multiplication by the filter.
     """
+    from speclite.filters import load_filter
+
     if not np.isfinite(distance) or distance <= 0:
         raise ValueError("Distance must be finite and positive.")
     keys = ["birth_mass", "star_Z", "age"] + (["star_av"] if dust else [])

@@ -11,6 +11,8 @@ line of sight. Each band yields **one FITS image and one integrated spectrum**.
 
 ## Start with the sample
 
+On Gadi, follow the [Gadi setup](#run-on-gadi) before creating an environment.
+
 The sample is an analytic, Milky Way-sized spiral viewed edge-on at 10 Mpc.
 It contains 175,616 gas cells of side 300 pc and 21,000 stellar populations.
 We set the H I mass to 5 billion solar masses. The measured 21 cm flux of
@@ -22,6 +24,7 @@ git clone https://github.com/ChangqIngovo/postprocess-pipeline.git
 cd postprocess-pipeline
 python3 -m venv .venv
 source .venv/bin/activate
+python -m pip install --upgrade 'pip>=23'
 python -m pip install -e '.[quokka,test]'
 python -m postprocess check examples/disc.npz
 python -m postprocess observe examples/disc.npz --bands hi ha --out out-lines
@@ -133,12 +136,38 @@ with fits.open("out-disc/hi.fits") as hdus:
 
 ## Run on Gadi
 
-Create the Python environment and prepare the SSP cache on a machine with
-network access. A prebuilt NPZ cache can be copied directly to `.cache/bc03.npz`.
-Submit [gadi.pbs](examples/gadi.pbs) from the repository root with
-`qsub -P PROJECT examples/gadi.pbs`. Replace `PROJECT` with your allocation and
-request the storage mounts needed by your paths. The sample job uses a single CPU
-and writes to a new directory identified by the PBS job ID. Production snapshots
-need more memory because the reader holds the leaf arrays in memory.
+From an existing checkout, run the following on the login node. The
+[setup script](examples/setup_gadi.sh) creates a dedicated `.venv-gadi`
+using the Python 3.11 module. It installs and checks the dependencies, then
+checks the sample fields. It leaves your old `.venv` and any other active
+environment intact. An old Python 3.6 environment cannot run this project.
+
+```bash
+git pull --ff-only
+module load python3/3.11.7
+bash examples/setup_gadi.sh
+```
+
+Use `.venv-gadi/bin/python` for this project. An NPZ field check needs only
+NumPy, and emission lines without attenuation do not import the stellar
+filters or the dust model. For the eight-band example, prepare BC03 once
+while you have network access. Skip this step if the cache is already present.
+
+```bash
+test -f .cache/bc03.npz || .venv-gadi/bin/python -I -m postprocess prepare
+```
+
+Alternatively, copy a prebuilt cache to `.cache/bc03.npz` or use
+`prepare --archive /path/to/local.tar.gz`. Submit [gadi.pbs](examples/gadi.pbs)
+from the repository root, replacing `PROJECT` and the storage mount with
+your allocation and the location of your checkout.
+
+```bash
+qsub -P PROJECT -l storage=gdata/PROJECT examples/gadi.pbs
+```
+
+The PBS script loads the same Python module, runs offline on one CPU and
+writes to `out-JOBID`. Production snapshots need more memory because the
+reader holds the leaf arrays in memory.
 
 ![Eight edge-on maps and their spectra](examples/observation/preview.png)

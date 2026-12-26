@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import lines, quokka
+from . import lines
 
 GROUPS = {"hi": ["hi"], "ha": ["ha"], "visible": ["g", "r", "i"], "nir": ["J", "H", "Ks"]}
 BANDS = sum(GROUPS.values(), [])
@@ -23,6 +23,8 @@ def read(path, profile="npz", stellar_z=None):
         with snapshot as f:
             data = {k: f[k] for k in f.files}
     else:
+        from . import quokka
+
         data = quokka.load(path, profile)
     if stellar_z is not None:
         if "star_Z" in data or "age" not in data:

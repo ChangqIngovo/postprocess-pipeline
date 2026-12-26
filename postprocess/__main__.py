@@ -2,14 +2,11 @@
 
 import argparse
 import json
+import math
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import BadZipFile
-
-import numpy as np
-
-from . import demo, image, inputs, lines, output, ssp, stars
 
 CACHE = Path(".cache/bc03.npz")
 
@@ -52,9 +49,14 @@ def parse(argv):
 
 def line(data, band, args):
     """Integrate the profile over channels spanning at least eight Gaussian widths."""
+    import numpy as np
+    from . import lines
+
     weights = lines.flux(data, band, args.distance)
     if args.dust and band == "ha":
-        weights *= stars.transmission(6563.0, data["gas_av"])  # Hogg arXiv:2206.00989, Eq. 31
+        from .stars import transmission
+
+        weights *= transmission(6563.0, data["gas_av"])  # Hogg arXiv:2206.00989, Eq. 31
     active = weights > 0
     if not active.any():
         active = np.ones_like(active)  # a physically dark line still has a velocity axis
@@ -73,6 +75,9 @@ def line(data, band, args):
 
 def observe(data, bands, args, folder):
     """Compute all selected products on a single spatial grid and record their units."""
+    import numpy as np
+    from . import image, lines, output, stars
+
     gas = any(b in ("hi", "ha") for b in bands)
     filters = [b for b in bands if b in stars.FILTERS]
     if filters and not args.ssp.is_file():
@@ -107,10 +112,15 @@ def observe(data, bands, args, folder):
 def run(args):
     """Require an explicit selection and publish the output directory only on success."""
     if args.action == "prepare":
+        from . import ssp
+
         ssp.prepare(args.ssp, args.archive)
         print(f"Saved stellar templates to {args.ssp}")
         return
     if args.action == "demo":
+        import numpy as np
+        from . import demo
+
         if args.file.suffix != ".npz":
             raise ValueError("choose a new .npz file")
         data = demo.galaxy(args.seed)
@@ -118,6 +128,8 @@ def run(args):
             np.savez_compressed(target, **data)
         print(f"Saved synthetic disc to {args.file}")
         return
+    from . import inputs
+
     data = inputs.read(args.file, args.profile, args.stellar_z)
     if args.profile == "disk":
         print("DiskGalaxy includes stars formed during the run only.")
@@ -135,13 +147,13 @@ def run(args):
     bands = inputs.choose(args.bands, status)
     for key in ("distance", "dv", "pixel_pc", "beam", "sigma"):
         value = getattr(args, key)
-        if value is not None and (not np.isfinite(value) or value < 0 or
+        if value is not None and (not math.isfinite(value) or value < 0 or
                                   (value == 0 and key not in ("beam", "sigma"))):
             raise ValueError(f"invalid --{key.replace('_', '-')} value")
     if args.out.exists():
         raise ValueError(f"{args.out} already exists. Set --out to a new directory")
     print("Selected", " ".join(bands))
-    if args.dust and "ha" not in bands and not any(b in stars.FILTERS for b in bands):
+    if args.dust and bands == ["hi"]:
         print("Dust has no effect on the optically thin H I model.")
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=args.out.parent) as tmp:
@@ -155,8 +167,17 @@ def run(args):
 def main(argv=None):
     """Return exit status 2 with a single warning for invalid data or options."""
     try:
+        if sys.version_info < (3, 10):
+            raise ValueError("Python 3.10+ required. On Gadi run 'bash examples/setup_gadi.sh'.")
+        args = parse(argv)
+        import numpy as np
+
         with np.errstate(invalid="raise", divide="raise", over="raise"):
-            run(parse(argv))
+            run(args)
+    except ModuleNotFoundError as exc:
+        print(f"WARNING: {exc}. From the repository root run "
+              f"{sys.executable} -m pip install -e '.[quokka,test]'", file=sys.stderr)
+        return 2
     except (ValueError, OSError, EOFError, BadZipFile, ArithmeticError, TypeError) as exc:
         print(f"WARNING: {exc}", file=sys.stderr)
         return 2

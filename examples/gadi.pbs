@@ -4,8 +4,11 @@
 #PBS -l ncpus=1,mem=4GB,walltime=00:15:00
 #PBS -l wd
 #PBS -j oe
-set -euo pipefail
-# Submit from the repository root after creating the environment and BC03 cache.
+set -eo pipefail
+# Match setup_gadi.sh and keep the compute node offline.
+module load python3/3.11.7
+unset PYTHONHOME PYTHONPATH VIRTUAL_ENV
+set -u
 export MPLBACKEND=Agg OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
-.venv/bin/python -m postprocess observe examples/disc.npz \
+.venv-gadi/bin/python -m postprocess observe examples/disc.npz \
     --bands all --dust --beam 8 --sigma 5 --out "out-$PBS_JOBID"

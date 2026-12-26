@@ -110,3 +110,46 @@ def test_corrupt(tmp_path, capsys):
     path.write_bytes(b"broken")
     assert main(["check", str(path)]) == 2
     assert "WARNING" in capsys.readouterr().err
+
+
+def test_check_minimal():
+    """An NPZ field check must work without observation or QUOKKA packages."""
+    import subprocess
+    import sys
+
+    script = """
+import sys
+for name in ('astropy', 'scipy', 'dust_extinction', 'speclite', 'matplotlib', 'yt'):
+    sys.modules[name] = None
+from postprocess.__main__ import main
+sys.exit(main(['check', 'examples/disc.npz', '--dust']))
+"""
+    result = subprocess.run([sys.executable, "-c", script], cwd=EXAMPLES.parent,
+                            capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.count("fields ready") == 4
+
+
+def test_missing_dust(tmp_path, gas, monkeypatch, capsys):
+    """The optional screen must affect only runs that request attenuation."""
+    import sys
+
+    monkeypatch.setitem(sys.modules, "dust_extinction.parameter_averages", None)
+    monkeypatch.setitem(sys.modules, "speclite.filters", None)
+    file, out = tmp_path / "gas.npz", tmp_path / "out"
+    np.savez(file, **gas, ne=[1], nhii=[1], gas_av=[0.5])
+    args = ["observe", str(file), "--bands", "hi", "ha", "--out", str(out)]
+    assert main(args + ["--dust"]) == 2
+    err = capsys.readouterr().err
+    assert "WARNING" in err and "dust_extinction" in err and "pip install" in err
+    assert not out.exists()
+    assert main(args) == 0
+
+
+def test_old_python(monkeypatch, capsys):
+    """A Python 3.6 interpreter should give installation instructions first."""
+    import sys
+
+    monkeypatch.setattr(sys, "version_info", (3, 6, 8))
+    assert main(["check", "examples/disc.npz"]) == 2
+    assert "setup_gadi.sh" in capsys.readouterr().err

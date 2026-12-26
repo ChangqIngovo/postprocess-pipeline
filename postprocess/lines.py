@@ -1,7 +1,6 @@
 """Local, optically thin hydrogen lines from cubic gas cells."""
 
 import numpy as np
-from scipy.special import ndtr
 
 PC = 3.085677581491367e18  # cm
 MSUN = 1.98841e33  # g
@@ -53,6 +52,8 @@ def profile(data, weights, edges, sigma_inst=0.0):
     Velocities, channel edges and instrumental Gaussian sigma are in km/s.
     Flux outside the chosen window is lost. We omit Hα fine structure.
     """
+    from scipy.special import ndtr
+
     edges = np.asarray(edges, dtype=float)
     if edges.ndim != 1 or edges.size < 2 or not np.isfinite(edges).all():
         raise ValueError("Supply at least two finite velocity edges.")
