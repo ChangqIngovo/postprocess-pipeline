@@ -132,7 +132,11 @@ T_4^{-0.942-0.031\ln T_4}\ \mathrm{cm^3\,s^{-1}},\qquad
 F_{\rm H\alpha}=\frac{h\nu_{\rm H\alpha}\alpha_{\rm H\alpha}^{\rm eff} n_e n_{\rm HII}V}{4\pi D^2}.
 $$
 
-Here $T_4=T/(10^4\ \mathrm K)$ and $\nu_{\rm H\alpha}=457$ THz.
+Here $T_4=T/(10^4\ \mathrm K)$. We adopt the
+[SDSS vacuum reference](https://www.sdss4.org/dr16/spectro/spectro_basics/)
+of 6564.614 Å for the unresolved line. Its frequency is $c/\lambda_0$.
+The photon energy, extinction wavelength, RESTFRQ and RESTWAV use the same reference.
+Regenerate earlier products to update their header and flux conventions together.
 We select gas at 500–30,000 K and record the excluded cell count.
 This is our temperature cut. We omit collisional excitation, fine structure
 and unresolved clumping. The emissivity depends on the product of the two

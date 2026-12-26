@@ -68,7 +68,7 @@ def line(data, band, args):
     if args.dust and band == "ha":
         from .stars import transmission
 
-        weights *= transmission(6563.0, data["gas_av"])  # Hogg arXiv:2206.00989, Eq. 31
+        weights *= transmission(lines.HA_REST_AA, data["gas_av"])  # CCM89 at line centre
     active = weights > 0
     if not active.any():
         active = np.ones_like(active)  # a physically dark line still has a velocity axis

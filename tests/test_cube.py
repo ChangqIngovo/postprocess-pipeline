@@ -88,6 +88,26 @@ def test_products(scene, tmp_path, monkeypatch):
             assert_allclose([np.nanmin(m1), np.nanmax(m1)], [-35, 25], atol=1e-5)
 
 
+def test_ha_vacuum_scale(scene, tmp_path):
+    """An external rest standard must survive FITS VELO -> WAVE -> VELO."""
+    out = tmp_path / "ha_wcs"
+    assert main(scene + ["--bands", "ha", "--cube", "ha", "--dust", "--out", str(out)]) == 0
+    for name in ("ha.fits", "ha_cube.fits"):
+        header = fits.getheader(out / name)
+        assert_allclose(header["RESTWAV"] * 1e10, 6564.614, rtol=1e-12)
+        assert_allclose(299792458.0e10 / header["RESTFRQ"], 6564.614, rtol=1e-12)
+    w = WCS(header)
+    # v=0 may be an edge, so use a continuous (zero-based) pixel coordinate.
+    zero = header["CRPIX3"] - 1 - header["CRVAL3"] / header["CDELT3"]
+    k = zero + np.array([-5., 0., 5.])
+    w.wcs.sptr("WAVE-???", i=2)
+    wave = w.pixel_to_world_values(0., 0., k)[2]
+    lam = (wave * u.Unit(w.wcs.cunit[2])).to_value(u.AA)
+    assert_allclose(lam[1], 6564.614, atol=1e-8, rtol=0)
+    v = 299792.458 * (lam**2 - 6564.614**2) / (lam**2 + 6564.614**2)
+    assert_allclose(v, (k - zero) * header["CDELT3"], atol=1e-7, rtol=0)
+
+
 def test_selection(scene, tmp_path):
     """Only requested bands receive cubes and other views keep their velocity sign."""
     a, b = tmp_path / "a", tmp_path / "b"

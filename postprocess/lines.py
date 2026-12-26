@@ -9,6 +9,10 @@ MSUN = 1.98841e33  # g
 MH = 1.673773e-24  # g per H atom, QUOKKA thermophotochemistry_handwritten/network.hpp
 KB = 1.380649e-16  # erg/K
 PLANCK = 6.62607015e-27  # erg s
+# SDSS vacuum reference for the unresolved H-alpha line (not the air wavelength).
+# https://www.sdss4.org/dr16/spectro/spectro_basics/
+HA_REST_AA = 6564.614
+HA_REST_HZ = 299_792_458.0 / (HA_REST_AA * 1e-10)  # exact c in m/s
 XRAY_MIN = 1e5  # K, minimum temperature of an emitting hot cell
 HA_MIN, HA_MAX = 500.0, 30_000.0  # K, our warm-gas selection
 
@@ -26,7 +30,7 @@ def ha_coefficient(temp):
     t4 = temp / 1e4  # temperature in units of 10⁴ K
     alpha = 1.17e-13 * t4 ** (-0.942 - 0.031 * np.log(t4))
     # Huang et al. arXiv:2511.05056, Eq. 1, in cm³/s.
-    return alpha * PLANCK * 457e12  # photon energy times recombination coefficient, Eq. 5
+    return alpha * PLANCK * HA_REST_HZ  # photon energy times recombination coefficient
 
 
 def flux(data, band, distance):
@@ -50,7 +54,7 @@ def flux(data, band, distance):
     energy = np.zeros_like(temp)
     energy[warm] = ha_coefficient(temp[warm])
     luminosity = energy * data["ne"] * data["nhii"] * volume
-    # Volume-integrated erg/s at 457 THz, Huang et al. arXiv:2511.05056, Eq. 5.
+    # Volume-integrated erg/s, Huang et al. arXiv:2511.05056, Eq. 5.
     area = 4 * np.pi * (distance * 1e6 * PC) ** 2  # cm² at the observer
     return luminosity / area  # Bromm & Yoshida arXiv:1102.4638, Eq. 5 integrated over ν
 

@@ -18,7 +18,7 @@ def test_hi():
 def test_ha():
     """Check case B normalization and density dependence at 10,000 K."""
     gas = {"size": [1, 1], "ne": [1, 3], "nhii": [1, 2], "temp": [1e4, 1e4]}
-    expected = [8.69959e-20, 5.219754e-19]  # Huang et al. arXiv:2511.05056, Eqs. 1, 5
+    expected = [8.693488435e-20, 5.216093061e-19]  # SDSS vacuum wavelength 6564.614 Angstrom
     assert_allclose(flux(gas, "ha", 1), expected, rtol=1e-6)
     assert_allclose(flux(gas, "ha", 2) * 4, expected, rtol=1e-6)
 
@@ -33,7 +33,7 @@ def test_ha_selection():
     }
     line = flux(gas, "ha", 1)
     assert line[0] == line[3] == 0
-    expected = [1.107249e-18, 2.977154e-20]  # Huang et al. arXiv:2511.05056, Eq. 1
+    expected = [1.106472623e-18, 2.975065620e-20]  # same photon energy, both T limits
     assert_allclose(line[1:3], expected, rtol=1e-6)
 
 

@@ -2,6 +2,7 @@
 
 from astropy.io import fits
 
+from .lines import HA_REST_AA, HA_REST_HZ
 from .view import direction
 
 
@@ -45,7 +46,9 @@ def write(path, band, pixels, edges, axis, density, response, args):
         primary.writeto(path, checksum=True)
         return {"flux": float(pixels.sum()), "unit": image_unit, "energy_keV": [0.5, 2.0]}
     if line:
-        h["RESTFRQ"] = (1420405751.77 if band == "hi" else 457e12, "Line rest frequency in Hz")
+        h["RESTFRQ"] = (1420405751.77 if band == "hi" else HA_REST_HZ, "Line rest frequency in Hz")
+        if band == "ha":
+            h["RESTWAV"] = (HA_REST_AA * 1e-10, "SDSS H-alpha vacuum wavelength in m")
         h["DV"] = (args.dv, "Channel width in km/s")
         h["LSFSIG"] = (args.sigma, "Instrumental sigma in km/s")
     else:
