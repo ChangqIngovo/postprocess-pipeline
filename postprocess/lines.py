@@ -21,6 +21,14 @@ def _temperature(data):
     return temp
 
 
+def ha_coefficient(temp):
+    """Return the case B Hα energy coefficient in erg cm³/s for warm hydrogen."""
+    t4 = temp / 1e4  # temperature in units of 10⁴ K
+    alpha = 1.17e-13 * t4 ** (-0.942 - 0.031 * np.log(t4))
+    # Huang et al. arXiv:2511.05056, Eq. 1, in cm³/s.
+    return alpha * PLANCK * 457e12  # photon energy times recombination coefficient, Eq. 5
+
+
 def flux(data, band, distance):
     """Return each cell's integrated flux at distance in Mpc.
 
@@ -39,11 +47,9 @@ def flux(data, band, distance):
 
     temp = _temperature(data)
     warm = (temp >= HA_MIN) & (temp <= HA_MAX)  # model cut to avoid extrapolation
-    t4 = temp[warm] / 1e4  # Huang et al. arXiv:2511.05056, Eq. 1
-    alpha = np.zeros_like(temp)
-    alpha[warm] = 1.17e-13 * t4 ** (-0.942 - 0.031 * np.log(t4))
-    # Case B coefficient in cm³/s, Huang et al. arXiv:2511.05056, Eq. 1.
-    luminosity = alpha * PLANCK * 457e12 * data["ne"] * data["nhii"] * volume
+    energy = np.zeros_like(temp)
+    energy[warm] = ha_coefficient(temp[warm])
+    luminosity = energy * data["ne"] * data["nhii"] * volume
     # Volume-integrated erg/s at 457 THz, Huang et al. arXiv:2511.05056, Eq. 5.
     area = 4 * np.pi * (distance * 1e6 * PC) ** 2  # cm² at the observer
     return luminosity / area  # Bromm & Yoshida arXiv:1102.4638, Eq. 5 integrated over ν

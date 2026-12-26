@@ -26,4 +26,4 @@ print(sys.executable, sys.version)
 "$py" -m pip install -e '.[quokka,test]'
 "$py" -m pip check
 # Check the small fixture here. The PBS job builds the full 100 pc galaxy.
-"$py" -m postprocess check examples/data/disc.npz
+"$py" -m postprocess check examples/data/mw300-s42.npz

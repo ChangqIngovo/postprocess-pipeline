@@ -23,7 +23,7 @@ fi
 # Colon-separated lists leave commas available for qsub -v.
 IFS=: read -ra angles <<< "${INCLINATION:-0:45:75:90}"
 IFS=: read -ra bands <<< "${BANDS:-all}"
-args=(--root "$root" --tag "${PBS_JOBID%%.*}" --sample "${SAMPLE:-disc}")
+args=(--root "$root" --tag "${PBS_JOBID%%.*}" --sample "${SAMPLE:-milky-way}")
 if [[ -n "${BEAM:-}" ]]; then
     args+=(--beam "$BEAM")
 fi

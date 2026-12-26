@@ -14,7 +14,7 @@ mockobs-*.log
 mockobs.o*
 examples/data/*
 examples/png/*
-!examples/data/disc.npz
+!examples/data/mw300-s42.npz
 !examples/data/i[0-9]*.fits
 !examples/data/i[0-9]*_summary.json
 !examples/data/colours.csv

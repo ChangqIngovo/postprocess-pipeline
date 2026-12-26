@@ -6,7 +6,7 @@ from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from matplotlib.ticker import AutoMinorLocator, MaxNLocator
 
-from .maps import LABELS
+from .maps import LABELS, caption
 
 LINES = {"hi": r"$S_\nu$ [Jy]", "ha": r"$F_v$ [erg s$^{-1}$ cm$^{-2}$ (km s$^{-1}$)$^{-1}$]"}
 WINDOWS = {"SDSS": ("g", "r", "i"), "2MASS": ("J", "H", "Ks")}
@@ -95,6 +95,9 @@ def draw(views):
         return None
 
     legend_space = 0.82 + 0.25 * ((len(views) - 1) // 6)  # inches, six labels per row
+    title = caption(views)
+    if title:
+        legend_space += 0.34  # room for the target above the inclination legend
     fig = Figure(figsize=(10, 3.0 * rows + legend_space - 0.28))
     layout = fig.add_gridspec(rows, 2, hspace=0.51, wspace=0.26, left=0.09, right=0.985,
                               top=1 - legend_space / fig.get_figheight(), bottom=0.5 / fig.get_figheight())
@@ -114,5 +117,6 @@ def draw(views):
         panel(ax, next(tags), f"{name} stellar continuum")
         continuum(ax, views, group)
     legend = [Line2D([], [], **style(k), label=rf"$i={v.angle:g}^\circ$") for k, v in enumerate(views)]
-    fig.legend(handles=legend, loc="upper center", ncols=min(len(legend), 6), fontsize=11)
+    fig.legend(handles=legend, loc="upper center", ncols=min(len(legend), 6), fontsize=11,
+               title=title or None, title_fontsize=15)
     return fig

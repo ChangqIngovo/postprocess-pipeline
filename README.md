@@ -1,6 +1,6 @@
 # postprocess-pipeline
 
-Compare one rotating galaxy in H I, Hα, starlight and soft X-rays.
+View a Milky Way analogue at four inclinations in H I, Hα, starlight and soft X-rays.
 The eight spectral bands have images and full-aperture spectra. Use
 `--cube` for a spectrum at each pixel. The soft X-ray image integrates
 the intrinsic emission over 0.5–2 keV.
@@ -39,13 +39,18 @@ new products separate from the supplied files. For instance, `demo1_i45_hi.fits`
 and `demo1_i90_hi.fits` sit side by side in `examples/data/`.
 Run `python -m postprocess plot examples --tag demo1` to redraw only that run.
 
-## Start with the whole spiral galaxy
+## The Milky Way from 10 Mpc
 
-The default example is a synthetic rotating galaxy, seen at 10 Mpc.
-The H I disc extends to 16 kpc in radius. The H II density tapers to zero
-over the outer kiloparsec, so all four spiral arms fit in the field.
-Young stars sample the H II distribution. The input is generated from
-[demo.py](postprocess/demo.py) with seed 42. It contains no QUOKKA data.
+The default example models how the Milky Way might look to an external
+observer at 10 Mpc. It includes thin and thick stellar discs, a central
+bar and bulge, four idealised spiral arms and a short Local arm. Young stars
+trace the ionised gas. The H I and Hα profiles use the same Milky Way
+rotation curve, with a circular speed of 236 km/s at 8.15 kpc.
+
+[The model](MODEL.md#1-the-milky-way-example) is a synthetic input generated
+by [demo.py](postprocess/demo.py) with seed 42. The maps show projected distances in kpc.
+The Sun sets the azimuthal reference for the bar and arms. Use the
+[QUOKKA reader](#read-quokka-output) for a simulation snapshot.
 
 ![Near-infrared, soft X-ray and radio surface brightness](examples/png/nir_xray_radio.png)
 
@@ -56,8 +61,10 @@ Young stars sample the H II distribution. The input is generated from
 | Grid | 336 × 336 × 42 | 112 × 112 × 14 |
 | Gas cells | 4,741,632 | 175,616 |
 | Stellar populations | 189,000 | 21,000 |
-| H I mass | 5 × 10⁹ M☉ | 5 × 10⁹ M☉ |
-| Stellar birth mass | 5 × 10¹⁰ M☉ | 5 × 10¹⁰ M☉ |
+| H I mass (hydrogen only) | 5.55 × 10⁹ M☉ | 5.55 × 10⁹ M☉ |
+| Present stellar mass target | 5.43 × 10¹⁰ M☉ | 5.43 × 10¹⁰ M☉ |
+| Stellar birth mass for BC03 | 9.20 × 10¹⁰ M☉ | 9.20 × 10¹⁰ M☉ |
+| Mean SFR over 100 Myr | 1.65 M☉/yr | 1.65 M☉/yr |
 
 **On Gadi** use the [PBS instructions](#run-on-gadi). The job creates the
 100 pc snapshot on the compute node and reuses it across inclinations and
@@ -101,7 +108,7 @@ Use `python -m postprocess demo galaxy43.npz --seed 43` for a new realisation.
 To split the full disc into four files, run
 `python -m postprocess demo split-disc --parts 4` and pass `split-disc` as
 one snapshot to `check` and `observe`. The reader requires all four parts.
-The smaller [300 pc fixture](examples/data/disc.npz) can be reproduced with
+The smaller [300 pc fixture](examples/data/mw300-s42.npz) can be reproduced with
 `python -m postprocess demo coarse.npz --cell-pc 300`.
 
 ## Spectral cubes
@@ -136,7 +143,7 @@ dispersion). The last two are in km/s and are NaN where the line flux is
 zero.
 
 Extract the spectrum of the brightest H I pixel and a 5 × 5 aperture in the
-included edge-on example. This cube has 132 channels of width 5 km/s and
+included edge-on example. This cube has 138 channels of width 5 km/s and
 54 × 348 spatial pixels of width 100 pc including PSF padding.
 
 ~~~python
@@ -205,9 +212,9 @@ view and colour scale.
 [Integrated colours (CSV)](examples/data/colours.csv) · [FITS products](examples/data)
 
 At 0°, 45°, 75° and 90°, the H I flux-weighted
-velocity dispersions are 11.6, 105.2, 143.3 and 148.3 km/s, respectively.
-The integrated H I flux is 212.224 Jy km/s in every view. The edge-on
-profile has peaks at −202.5 and +202.5 km/s.
+velocity dispersions are 11.92, 116.25, 158.40 and 163.95 km/s, respectively.
+The integrated H I flux is 235.569 Jy km/s in every view. The edge-on
+profile has peaks at −222.5 and +222.5 km/s.
 
 ## Optical light and colours
 
@@ -217,10 +224,15 @@ stellar light. Hα emission is a separate measurement.
 
 ![Optical continuum, surface brightness and AB colour maps](examples/png/optical.png)
 
+In the face-on column, compare the inclined central bar in the near-infrared
+maps with the spiral pattern in Hα and H I. The old stellar discs are
+axisymmetric in this model. Only the young stars follow the arms, so the
+arms appear much fainter in the optical continuum than in Hα.
+
 Rows show the SDSS colour composite, the g, r and i surface brightnesses,
 Hα, then g−r and r−i in AB magnitudes. Annotations marked *total* refer to
-the full aperture. For this dust-attenuated test disc the integrated g−r
-changes from 0.493 mag face-on to 0.667 mag edge-on. This depends on the
+the full aperture. In the Milky Way mock with dust, the integrated g−r
+changes from 0.538 mag face-on to 0.639 mag edge-on. This depends on the
 assumed stellar populations and dust distribution.
 
 ### Replot existing observations
@@ -274,7 +286,7 @@ not infer neutral hydrogen from the total gas density.
 
 ## Input fields
 
-Each NPZ field is a finite, real, one-dimensional array in the units below.
+Each physical NPZ field is a finite, real, one-dimensional array in the units below.
 Use one row per **leaf** cell and one row per star particle. These two counts
 can differ. The NPZ format assumes these units and cannot detect a silent
 unit mismatch. Both coordinates and velocities must be in the galaxy frame.
@@ -308,8 +320,12 @@ Alternatively, supply a foreground screen in magnitudes (`gas_av` for Hα,
 `star_av` for stars) and set the scalar `av_inclination` in degrees. For old
 files without this tag, the screen applies only at 90°. A mismatched screen
 is rejected. Where both inputs exist, the volume opacity takes precedence.
-The H I calculation is independent of dust. Regenerate older synthetic files
-with `demo --model disc` for new views.
+The H I calculation is independent of dust.
+
+The generator adds a one-element string array `model` with value
+`milky-way-v1`. This optional tag sets `OBJECT` and `MODEL` in the FITS
+headers and identifies the mock in figures. Other snapshots need no tag.
+The former `demo --model disc` spelling is an alias for `--model milky-way`.
 
 Use `--stellar-z 0.02` only to assume a single stellar
 metal mass fraction when `star_Z` is missing. It will not override measured values.
@@ -400,8 +416,8 @@ tail -F "examples/data/mockobs-$job.log"
 The job requests 32 CPUs, 32 GB and one hour. It uses four views (0°, 45°,
 75° and 90°), a 100 pc grid, a 5 arcsec beam, all nine images, eight
 integrated spectra and two gas cubes per view. It generates and reuses
-`examples/data/disc100-s42.npz`. The existing BC03 library is a shared
-dependency in `.cache/bc03.npz`.
+`examples/data/mw100-s42.npz`. The old `disc100-s42.npz` cache is ignored.
+The existing BC03 library is a shared dependency in `.cache/bc03.npz`.
 
 The live log starts when the job runs. Press Ctrl+C to stop following it.
 PBS returns its own resource report to the submission directory. After all
@@ -415,7 +431,7 @@ ls -lh examples/data/"${id}"_* examples/png/"${id}"_*
 For example, `123_i45_hi_cube.fits` is job 123 at 45°. The corresponding
 figure is `examples/png/123_spectrum.png`. The example publishes files only
 when the whole run succeeds and refuses to replace another run's files.
-The default four views require about 216 MB for the gas cubes. All eight
+The default four views require about 218 MB for the gas cubes. All eight
 spectral cubes require about 6.93 GB plus maps. Check `lquota` before
 submitting. Set `OUT_ROOT=/scratch/PROJECT/$USER/examples` and request
 both storage mounts to put the same two folders on scratch.
@@ -426,7 +442,8 @@ both storage mounts to put the same two folders on scratch.
 | `BANDS=hi:ha` | Gas lines and their cubes, without BC03 |
 | `CUBE=off` or `CUBE=all` | Disable cubes or save all selected spectral cubes |
 | `BEAM=0` | Native resolution |
-| `SAMPLE=coarse` | Use 300 pc cells and an 8 arcsec beam |
+| `SAMPLE=milky-way` | Default 100 pc Milky Way analogue |
+| `SAMPLE=coarse` | Same model with 300 pc cells and an 8 arcsec beam |
 | `PLOT_DIR=examples,PLOT_TAG=123` | Replot job 123 from its FITS files |
 
 Use colons within lists and commas between PBS variables.

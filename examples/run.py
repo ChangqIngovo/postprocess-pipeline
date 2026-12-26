@@ -1,4 +1,4 @@
-"""Observe the example disc and publish one flat data folder and one PNG folder."""
+"""Observe the Milky Way analogue and publish one flat data folder and one PNG folder."""
 
 import argparse
 import json
@@ -14,12 +14,12 @@ from postprocess.__main__ import main
 
 def snapshot(data, coarse):
     """Publish a complete NPZ even if two jobs generate the same seed together."""
-    path = data / ("disc.npz" if coarse else "disc100-s42.npz")
+    path = data / ("mw300-s42.npz" if coarse else "mw100-s42.npz")
     if not path.exists():
         with TemporaryDirectory(dir=data) as tmp:
             new = Path(tmp) / path.name
             if main(["demo", str(new), "--cell-pc", "300" if coarse else "100"]):
-                raise ValueError("could not generate the example disc")
+                raise ValueError("could not generate the Milky Way analogue")
             try:
                 path.hardlink_to(new)
             except FileExistsError:
@@ -67,7 +67,7 @@ def run():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(__file__).parent)
     parser.add_argument("--tag", default=datetime.now().strftime("run%Y%m%d-%H%M%S"))
-    parser.add_argument("--sample", choices=["disc", "coarse"], default="disc")
+    parser.add_argument("--sample", choices=["milky-way", "disc", "coarse"], default="milky-way")
     parser.add_argument("--ncores", default=os.environ.get("PBS_NCPUS", "1"))
     parser.add_argument("--inclination", "-i", nargs="+", default=["0", "45", "75", "90"])
     parser.add_argument("--bands", nargs="+", default=["all"])

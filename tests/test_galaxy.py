@@ -7,7 +7,7 @@ import pytest
 from astropy.io import fits
 from numpy.testing import assert_allclose
 
-from postprocess import demo, inputs
+from postprocess import demo, inputs, lines
 from postprocess.__main__ import main
 from postprocess.lines import MH, MSUN, PC
 
@@ -26,10 +26,43 @@ def test_full_disc():
         field = np.moveaxis(data[name].reshape(shape), axis, 0)
         assert np.all(field == centres.astype("f4")[:, None, None])
     mass = data["nhi"].sum(dtype=float) * (100 * PC)**3 * MH / MSUN  # neutral H mass in Msun
-    assert_allclose(mass, 5e9, rtol=1e-7)
-    old, young = np.split(data["birth_mass"], [162000])
-    assert young.size == 27000
-    assert_allclose([old.sum(dtype=float), young.sum(dtype=float)], [4.98e10, 2e8], rtol=1e-7)
+    assert_allclose(mass, 5.55e9, rtol=1e-7)
+    assert data["model"].item() == "milky-way-v1"
+    births = data["birth_mass"].astype(float)
+    assert_allclose(births.sum() * (1 - demo.RETURN), 5.43e10, rtol=1e-7)
+    assert_allclose(births[data["age"] < 100].sum() / 1e8, 1.65, rtol=1e-7)
+
+
+def test_bar_and_discs():
+    """Verify the bar extent and orientation and distinguish both scale heights."""
+    data = demo.galaxy(cell_pc=300)
+    thin, thick, bar, young = np.split(np.arange(data["age"].size), [11000, 15000, 18000])
+    assert np.mean(abs(data["star_z"][thick])) > 1.8 * np.mean(abs(data["star_z"][thin]))
+    assert np.max(data["age"][young]) < 100
+    x, y = data["star_x"][bar], -data["star_y"][bar]
+    angle = np.arctan2(2 * np.sum(x*y), np.sum(x*x - y*y)) / 2  # major axis via second moments
+    assert_allclose(np.rad2deg(angle), 30, atol=1.5)
+    u = x * np.cos(demo.BAR) + y * np.sin(demo.BAR)
+    v = -x * np.sin(demo.BAR) + y * np.cos(demo.BAR)
+    assert 4.65 < np.max(abs(u)) < 5
+    assert np.max((u/5)**2 + (v/1.25)**2) <= 1
+    assert_allclose(data["birth_mass"][bar].sum(dtype=float) * (1-demo.RETURN), 9.23e9, rtol=1e-7)
+
+
+def test_rotation_and_spur():
+    """Check the solar-circle speed, outer decline and Local arm position."""
+    assert_allclose(demo.rotation([0, 8.15, 16]), [0, 236, 225.70])
+    beta = np.deg2rad(9)
+    assert demo.arms(8.26, beta) > 0.69
+    assert demo.arms(8.26, beta) > demo.arms(8.26, beta + np.pi) + 0.65
+    assert demo.arms(5, np.deg2rad(30)) == pytest.approx(1.0)
+
+
+def test_intrinsic_ha():
+    """Recover the input SFR from the dust-free H-alpha calibration."""
+    data = demo.galaxy(cell_pc=300)
+    luminosity = lines.flux(data, "ha", 10).sum() * 4 * np.pi * (1e7 * PC)**2
+    assert_allclose(luminosity / 10**41.27, 1.65, rtol=1e-7)  # Kennicutt & Evans, Table 1
 
 
 def test_unknown_resolution():
@@ -63,6 +96,7 @@ def test_example_cubes(band):
             assert hdu.verify_checksum() == 1
         h = f[0].header
         assert_allclose([h["DXMINPC"], h["PIXPC"], h["PSFSEC"], h["INCLIN"]], [100, 100, 5, 90])
+        assert h["OBJECT"] == "Milky Way (mock)" and h["MODEL"] == demo.MODEL
         assert h["NAXIS1"] * h["CDELT1"] >= 33.6  # kpc, including beam padding
         image = fits.getdata(root / f"i90_{band}.fits")
         flux = f[0].data.sum(axis=0, dtype=float) * h["DV"]  # channel integral
@@ -71,4 +105,5 @@ def test_example_cubes(band):
             v = f["SPECTRUM"].data["VELOCITY"]
             spec = f["SPECTRUM"].data["FLUX"]
             peaks = [v[side][spec[side].argmax()] for side in (v < 0, v > 0)]
-            assert_allclose(peaks, [-202.5, 202.5], atol=h["DV"])
+            assert 210 < -peaks[0] < 240 and 210 < peaks[1] < 240
+            assert abs(sum(peaks)) <= 2*h["DV"]

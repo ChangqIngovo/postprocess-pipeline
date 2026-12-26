@@ -1,7 +1,7 @@
 {
   "settings": {
     "action": "observe",
-    "file": "examples/data/disc100-s42.npz",
+    "file": "examples/data/mw100-s42.npz",
     "inclination": 45.0,
     "profile": "npz",
     "stellar_z": null,
@@ -18,6 +18,8 @@
     "beam": 5.0,
     "dv": 5,
     "sigma": 5.0,
+    "target": "Milky Way (mock)",
+    "model": "milky-way-v1",
     "workers": 8,
     "map_pixel_pc": 99.99999999999787,
     "beam_pc": 242.40684055476802,
@@ -27,47 +29,47 @@
   },
   "bands": {
     "hi": {
-      "flux": 212.22410865529352,
+      "flux": 235.56876061442495,
       "unit": "Jy km s-1",
-      "samples": 108
+      "samples": 110
     },
     "ha": {
-      "flux": 4.424985267942748e-12,
+      "flux": 1.4806431369359382e-11,
       "unit": "erg s-1 cm-2",
-      "samples": 108
+      "samples": 110
     },
     "g": {
-      "flux": 0.6452343890172266,
+      "flux": 0.9864228516307145,
       "unit": "Jy",
       "samples": 2003
     },
     "r": {
-      "flux": 1.0374261023250901,
+      "flux": 1.655251922127542,
       "unit": "Jy",
       "samples": 1663
     },
     "i": {
-      "flux": 1.3676239532495456,
+      "flux": 2.2155414538452476,
       "unit": "Jy",
       "samples": 1783
     },
     "J": {
-      "flux": 2.2460164521263004,
+      "flux": 3.7059223183844887,
       "unit": "Jy",
       "samples": 185
     },
     "H": {
-      "flux": 2.7552721855232853,
+      "flux": 4.576673444399924,
       "unit": "Jy",
       "samples": 109
     },
     "Ks": {
-      "flux": 2.2464691370326637,
+      "flux": 3.741464052778154,
       "unit": "Jy",
       "samples": 111
     },
     "xray": {
-      "flux": 4.6440991943830074e-15,
+      "flux": 3.537710346469014e-15,
       "unit": "erg s-1 cm-2",
       "energy_keV": [
         0.5,

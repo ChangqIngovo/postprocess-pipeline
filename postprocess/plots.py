@@ -66,6 +66,10 @@ def plate(views, bands, path):
     width = n * (w + gap) - gap
     base = 0.52
     fig = Figure(figsize=(width + 1.85, base + len(bands)*(h+gap) + 0.28))
+    title = maps.caption(views)
+    if title:
+        fig.text((0.65 + width / 2) / fig.get_figwidth(), 1 + 0.12 / fig.get_figheight(),
+                 title, ha="center", va="bottom", fontsize=15)
     for row, band in enumerate(bands):
         pixels, cmap, norm, unit = maps.layer(views, band)
         bottom = base + (len(bands)-1-row)*(h+gap)

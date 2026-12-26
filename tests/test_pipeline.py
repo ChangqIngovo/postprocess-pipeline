@@ -36,8 +36,11 @@ def integral(path):
 def test_example():
     """The coarse fixture and the high-resolution observation share one H I mass."""
     folder = EXAMPLES / "data"
-    data = inputs.read(folder / "disc.npz")
+    data = inputs.read(folder / "mw300-s42.npz")
     for key, values in demo.galaxy(cell_pc=300).items():
+        if key == "model":
+            assert data[key].item() == values.item() == "milky-way-v1"
+            continue
         atol = 0 if key == "xray_emissivity" else 1e-7  # emissivities are much smaller than 1e-7
         assert_allclose(data[key], values, rtol=1e-5, atol=atol)
     assert data["xray_emissivity"].max() > 0
@@ -45,7 +48,7 @@ def test_example():
         total = integral(folder / f"i90_{band}.fits")
         if band == "hi":
             mass = 2.356e5 * 10**2 * total  # Jones et al. arXiv:1802.00053, Eq. 1
-            assert_allclose(mass, 5e9, rtol=1e-7)
+            assert_allclose(mass, 5.55e9, rtol=1e-7)
 
 
 def test_observe(tmp_path):
@@ -125,7 +128,7 @@ import sys
 for name in ('astropy', 'scipy', 'dust_extinction', 'speclite', 'matplotlib', 'yt'):
     sys.modules[name] = None
 from postprocess.__main__ import main
-sys.exit(main(['check', 'examples/data/disc.npz', '--dust']))
+sys.exit(main(['check', 'examples/data/mw300-s42.npz', '--dust']))
 """
     result = subprocess.run([sys.executable, "-c", script], cwd=EXAMPLES.parent,
                             capture_output=True, text=True)
@@ -154,5 +157,5 @@ def test_old_python(monkeypatch, capsys):
     import sys
 
     monkeypatch.setattr(sys, "version_info", (3, 6, 8))
-    assert main(["check", "examples/data/disc.npz"]) == 2
+    assert main(["check", "examples/data/mw300-s42.npz"]) == 2
     assert "setup_gadi.sh" in capsys.readouterr().err

@@ -1,7 +1,7 @@
 {
   "settings": {
     "action": "observe",
-    "file": "examples/data/disc100-s42.npz",
+    "file": "examples/data/mw100-s42.npz",
     "inclination": 90.0,
     "profile": "npz",
     "stellar_z": null,
@@ -21,6 +21,8 @@
     "beam": 5.0,
     "dv": 5,
     "sigma": 5.0,
+    "target": "Milky Way (mock)",
+    "model": "milky-way-v1",
     "workers": 8,
     "map_pixel_pc": 100.00000000000142,
     "beam_pc": 242.40684055476802,
@@ -30,67 +32,67 @@
   },
   "bands": {
     "hi": {
-      "flux": 212.22410865529338,
+      "flux": 235.56876061442472,
       "unit": "Jy km s-1",
-      "samples": 132,
+      "samples": 138,
       "cube": {
         "file": "i90_hi_cube.fits",
         "shape": [
-          132,
+          138,
           54,
           348
         ],
         "unit": "Jy",
-        "bytes": 10411200
+        "bytes": 10860480
       }
     },
     "ha": {
-      "flux": 4.0112366520293564e-13,
+      "flux": 6.549324292875495e-13,
       "unit": "erg s-1 cm-2",
-      "samples": 132,
+      "samples": 138,
       "cube": {
         "file": "i90_ha_cube.fits",
         "shape": [
-          132,
+          138,
           54,
           348
         ],
         "unit": "erg s-1 cm-2 / (km s-1)",
-        "bytes": 10411200
+        "bytes": 10860480
       }
     },
     "g": {
-      "flux": 0.1264743106793325,
+      "flux": 0.30078828645473765,
       "unit": "Jy",
       "samples": 2003
     },
     "r": {
-      "flux": 0.23383216939149293,
+      "flux": 0.5417812425771213,
       "unit": "Jy",
       "samples": 1663
     },
     "i": {
-      "flux": 0.3481021725795795,
+      "flux": 0.7625176391797149,
       "unit": "Jy",
       "samples": 1783
     },
     "J": {
-      "flux": 0.8892647228416704,
+      "flux": 1.526622594595266,
       "unit": "Jy",
       "samples": 185
     },
     "H": {
-      "flux": 1.3944958481506062,
+      "flux": 2.1604865946620135,
       "unit": "Jy",
       "samples": 109
     },
     "Ks": {
-      "flux": 1.3809021857556258,
+      "flux": 2.035038345674393,
       "unit": "Jy",
       "samples": 111
     },
     "xray": {
-      "flux": 4.644099194383004e-15,
+      "flux": 3.5377103464690116e-15,
       "unit": "erg s-1 cm-2",
       "energy_keV": [
         0.5,

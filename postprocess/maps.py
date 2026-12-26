@@ -28,6 +28,7 @@ class View:
     extent: tuple
     area: float
     prefix: str = ""
+    caption: str = ""
 
     def path(self, band):
         """Locate one FITS product in either a flat or a per-view folder."""
@@ -50,7 +51,14 @@ def read(folder, prefix=""):
         extent.extend([start, start + h[f"CDELT{j}"] * h[f"NAXIS{j}"]])  # last pixel edge, kpc
     arcsec = np.rad2deg(1.0) * 3600 / (1000 * h["DISTMPC"])  # arcsec per projected kpc
     area = abs(h["CDELT1"] * h["CDELT2"]) * arcsec**2  # square arcseconds per pixel
-    return View(folder, bands, h.get("INCLIN", 90), tuple(extent), area, prefix)
+    caption = f"{h['OBJECT']}   ·   {h['DISTMPC']:g} Mpc" if h.get("OBJECT") else ""
+    return View(folder, bands, h.get("INCLIN", 90), tuple(extent), area, prefix, caption)
+
+
+def caption(views):
+    """Label only sets that share one target and distance."""
+    titles = {v.caption for v in views}
+    return titles.pop() if len(titles) == 1 else ""
 
 
 def bounds(views):

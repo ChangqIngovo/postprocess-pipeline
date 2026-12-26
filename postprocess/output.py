@@ -12,6 +12,9 @@ def write(path, band, pixels, edges, axis, density, response, args):
     spec_unit = {"hi": "Jy", "ha": "erg s-1 cm-2 / (km s-1)"}.get(band, "erg s-1 cm-2 Angstrom-1")
     primary = fits.PrimaryHDU(pixels)
     h = primary.header
+    if getattr(args, "target", None):
+        h["OBJECT"] = args.target
+        h["MODEL"] = args.model
     h["BAND"] = band
     h["BUNIT"] = (image_unit, "Flux integrated over each pixel")
     h["DISTMPC"] = (args.distance, "Distance in Mpc")

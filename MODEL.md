@@ -5,40 +5,86 @@ Gas cells set the line and X-ray emission. The ages, birth masses and metallicit
 of stellar populations set the continuum. This separation lets us test each
 measurement against the integrated spectrum of exactly the same sources.
 
-## 1. A controlled whole-galaxy input
+## 1. The Milky Way example
 
-[demo.py](postprocess/demo.py) generates a synthetic spiral galaxy in a
-33.6 × 33.6 × 4.2 kpc box with 336 × 336 × 42 cubic gas cells. A cell
-spans 100 pc. At a distance of 10 Mpc, the default 5 arcsec Gaussian PSF
-has a physical FWHM of 242 pc. The camera samples it with 100 pc pixels.
-The optical and gas images therefore share the same angular resolution.
+[demo.py](postprocess/demo.py) places a synthetic Milky Way analogue at
+the origin of a 33.6 × 33.6 × 4.2 kpc box. An external observer at 10 Mpc
+sees the same galaxy from four inclinations. The default 5 arcsec beam
+has a FWHM of 242 pc. Both the gas cells and the image pixels span 100 pc.
+The 300 pc fixture samples the same model with 27 times fewer gas cells
+and nine times fewer stellar populations. The two realisations share
+global mass targets but have different gas fluctuations and star positions.
 
-The optional 300 pc model covers the same volume. Refining the grid by a
-factor of three along each axis increases the gas cell count by 27. We
-increase the number of stellar populations by nine to keep the average
-number per projected cell fixed. The default galaxy contains 162,000 old
-and 27,000 young populations. We normalise the atomic hydrogen mass to
-5 billion solar masses at both resolutions. We resample the gas fluctuations
-and stellar positions, so the two grids represent different realisations.
+### Stellar light
 
-We adopt a radial gas profile with a central depression and a squared
-hyperbolic secant vertical profile following [McMillan, arXiv:1608.00971,
-Eq. 4](https://arxiv.org/abs/1608.00971). Four logarithmic spiral arms with
-a pitch angle of 13 degrees modulate the disc, motivated by
-[Reid et al., arXiv:1910.03357](https://arxiv.org/abs/1910.03357).
-We impose a flat outer rotation speed of 220 km/s and add random bulk
-motions with a dispersion of 7 km/s independently along y and z. The two peaks in the edge-on H I spectrum
-trace the approaching and receding sides of the disc.
+We adopt a present stellar mass of 5.43 × 10¹⁰ M☉ and assign 9.23 × 10⁹ M☉
+to the combined bulge and bar following the mass budget in
+[McMillan, arXiv:1608.00971, Table 3](https://arxiv.org/abs/1608.00971).
+BC03 takes the initial stellar mass. We use an instantaneous returned
+fraction of 0.41 for a Chabrier IMF
+([Madau & Dickinson, arXiv:1403.0007, §2](https://arxiv.org/abs/1403.0007)).
+Dividing the present mass by 0.59 gives 9.20 × 10¹⁰ M☉ formed. This
+approximates age-dependent stellar mass loss.
 
-We prescribe the neutral and ionised densities separately. We truncate
-H I at 16 kpc. In the 100 pc model a half-cosine window reduces the H II
-density smoothly to zero between 15 and 16 kpc. This keeps all four arms
-inside the projected field. The original 300 pc fixture retains its extended
-ionised component, so the two examples do not form a convergence test.
-We sample the young stars in proportion to the squared H II density. The old and
-young populations have birth masses of 4.98 × 10¹⁰ and 2 × 10⁸ solar masses,
-respectively. Their joint distribution is a test input. The sample does
-not solve for the ionisation balance or conserve ionising photons.
+| Component | Populations at 100 pc | Age range (Gyr) | Spatial model |
+|---|---:|---|---|
+| Thin disc | 99,000 | 0.1–9 | Radial and vertical exponential scales of 2.50 and 0.30 kpc |
+| Thick disc | 36,000 | 9–12.5 | Exponential scales of 3.02 and 0.90 kpc |
+| Bulge and bar | 27,000 | 6–12 | Ellipse with semi-axes of 5 and 1.25 kpc, thickening towards the centre |
+| Young stars | 27,000 | 0–0.1 | Drawn in proportion to the intrinsic Hα luminosity per cell |
+
+We draw ages uniformly within each component. The young population forms
+1.65 × 10⁸ M☉ in 100 Myr at the Milky Way rate of 1.65 M☉/yr estimated by
+[Licquia & Newman, arXiv:1407.1078](https://arxiv.org/abs/1407.1078).
+We divide the remaining disc mass in proportion to the central surface
+density times the squared radial scale length of each disc (McMillan,
+Eq. 3 and Table 3). We truncate both at 16 kpc. The bar is inclined by
+30° to the Sun–centre axis, with its length and orientation guided by
+[Wegg et al., arXiv:1504.01401](https://arxiv.org/abs/1504.01401).
+The bar cross-section, age ranges and metal mass fractions are illustrative.
+For radius R in kpc we set Z = 0.004 + 0.024 exp(−R/10) and halve Z in the
+thick disc.
+
+### Arms, gas and rotation
+
+The positive x axis points from the centre towards the Sun. Azimuth
+increases clockwise in the x–y plane. Four equally spaced logarithmic
+arms have a pitch of 10°, with two crossing the ends of the bar. We add a
+short Local arm passing through R = 8.26 kpc at 9° with pitch 11.4°.
+The Local arm and the radial dependence of the main arm widths follow
+[Reid et al., arXiv:1910.03357, Table 2 and Fig. 4](https://arxiv.org/abs/1910.03357).
+The symmetric pattern approximates the large-scale morphology. Individual
+clouds and the detailed paths of the main arms are unconstrained.
+
+Let A be the sum of the arm profiles, W a half-cosine taper from 15 to
+16 kpc, and F a lognormal fluctuation with a natural-log dispersion of
+0.55. The two warm gas phases share F and a temperature of 8000 K. With
+R and z in kpc their density profiles are
+
+$$
+n_{\rm HI} \propto e^{-4/R-R/7}\,{\rm sech}^2(z/0.17)\,(0.6+A)WF,
+\qquad
+n_{\rm HII} \propto e^{-R/5-|z|/0.18}\,(0.25+A)WF.
+$$
+
+We integrate the H I vertical law over each cell to resolve the 85 pc
+scale height in the mean (McMillan, Eq. 4 and Table 1). We normalise the
+mass inside the model aperture to 5.55 × 10⁹ M☉ in atomic hydrogen alone
+([Licquia et al., arXiv:1610.05769, Table 1](https://arxiv.org/abs/1610.05769)).
+For H II we set the electron density equal to the proton density and scale
+both until the intrinsic Hα luminosity is 3.07 × 10⁴¹ erg/s. This ties
+the gas to the adopted SFR via
+[Kennicutt & Evans, arXiv:1204.3552, Table 1](https://arxiv.org/abs/1204.3552).
+The SFR calibration and the Chabrier templates use slightly different IMF
+conventions. This is a global normalisation. The model does not solve
+local ionisation balance.
+
+The circular speed interpolates the Milky Way fit in Reid et al.
+(Tables 3–4), with 236 km/s at 8.15 kpc and 225.7 km/s at 16 kpc.
+We set the speed to zero at the centre and add independent Gaussian
+velocities with dispersion 7 km/s along y and z. The model omits streaming
+motions around the bar. The two peaks in the edge-on H I spectrum trace
+the approaching and receding sides of the disc.
 
 ### Inclining the disc
 
@@ -108,11 +154,10 @@ recovers the map integral.
 
 ### Soft X-rays
 
-The warm gas in the example reaches only $10^4$ K. We add a separate,
+The warm gas in the example has a temperature of 8000 K. We add a separate,
 illustrative ionised hydrogen component at $5\times 10^6$ K. Its density
-is $0.008\exp(-R/5-|z|/0.85)(0.6+A)$ cm$^{-3}$ inside 16 kpc, where $R$
-and $z$ are in kpc and $A$ is the same four-arm modulation as in the gas
-disc. We store the resulting band emissivity in `xray_emissivity`. The
+is $0.008\exp(-R/5-|z|/0.85)(0.6+A)W$ cm$^{-3}$ inside 16 kpc, where $R$
+and $z$ are in kpc. The arm pattern $A$ and taper $W$ are shared with the warm gas. We store the resulting band emissivity in `xray_emissivity`. The
 other gas fields, stellar population and dust columns remain unchanged.
 
 For an input with resolved hot gas, we use $T$, $n_e$ and $n_{\rm HII}$.
