@@ -120,8 +120,53 @@ M_{\rm HI}=m_{\rm H}n_{\rm HI}V,\qquad
 $$
 
 We use the local limit of [Jones et al., arXiv:1802.00053, Eq. 1](https://arxiv.org/abs/1802.00053).
-Only the atomic hydrogen mass enters. Self-absorption can reduce the observed
-flux along dense, edge-on sightlines. This approximation neglects that effect.
+Only the atomic hydrogen mass enters. We retain this estimate as
+`--hi-model thin` and as the reference flux for the transfer calculation.
+
+### 21 cm transfer
+
+[hi.py](postprocess/hi.py) treats the leaf cells as disjoint uniform cubes.
+For a chord of length $l$ in cm, the optical depth at velocity $v$ is
+
+$$
+\Delta\tau(v) =
+\frac{n_{\rm HI} l}{1.823\times10^{18}T_s}
+\frac{\exp[-(v-v_{\rm los})^2/(2\sigma^2)]}{\sqrt{2\pi}\sigma}.
+$$
+
+We follow [Chengalur et al. (2013), Eqs. 1–4](https://arxiv.org/pdf/1305.0951#page=2).
+Here $T_s$ is the spin temperature in K and $\sigma$ is the quadrature
+sum of thermal and microturbulent dispersions in km/s. The default
+$T_s=T_{\rm kin}$ assumes thermal coupling. The background is a uniform
+[2.725 K CMB](https://arxiv.org/abs/0911.1955) by default.
+For cells indexed from near to far the excess brightness temperature is
+
+$$
+\Delta T_b(v) = \sum_j (T_{s,j}-T_{\rm bg})
+  (1-e^{-\Delta\tau_j(v)})\exp\left[-\sum_{i<j}\Delta\tau_i(v)\right].
+$$
+
+We convert K times projected area to Jy with the same column and
+mass-to-flux factors as above. The thin result is recovered for
+$\tau\ll1$ and negligible background. For the static 32 pc, 42 K,
+100 cm⁻³ column in DTypeFront3D, thermal broadening alone gives
+$\tau_0\simeq87.4$. The integrated flux is 2.88% of the thin estimate
+without a background, or 2.69% with the CMB.
+
+The x strips follow cell faces. Axial views also split at every projected
+height face. At other inclinations we integrate the volume in narrow
+height strips and divide by their area for the mean chord. Subdivision
+resolves surface coverage and the short chords at exposed edges.
+The ray width is at most one pixel or $1/N$ of the finest cell in the
+strip, whichever is smaller. Increase $N$ (`--hi-rays`) for opaque clouds.
+
+We integrate the emergent spectrum with eight-point Gauss–Lobatto
+quadrature. Each velocity interval spans at most 1.5 times the narrowest
+intrinsic dispersion. The channel response is a top hat convolved with
+the instrumental Gaussian. We apply the spatial beam last. The sampled
+depth maximum and the count of saturated pixels refer to intrinsic rays.
+
+### Hα and optically thin profiles
 
 For Hα we adopt the Case B recombination coefficient used by
 [Huang, Vijayan & Krumholz, arXiv:2511.05056, Eqs. 1 and 5](https://arxiv.org/abs/2511.05056).
@@ -142,12 +187,13 @@ This is our temperature cut. We omit collisional excitation, fine structure
 and unresolved clumping. The emissivity depends on the product of the two
 number densities and can therefore depend strongly on spatial resolution.
 
-The centre of each Gaussian line is the projected cell velocity $v_{\rm los}$. The variance is
+For Hα and thin H I the Gaussian centre is $v_{\rm los}$. The variance is
 
 $$
-\sigma_v^2=k_{\rm B}T/m_{\rm H}+\sigma_{\rm inst}^2.
+\sigma_v^2=k_{\rm B}T/m_{\rm H}+\sigma_{\rm turb}^2+\sigma_{\rm inst}^2.
 $$
 
+The optional turbulent term applies only to H I and defaults to zero.
 See [Ma et al., arXiv:2601.22656, §§3.3–3.4](https://arxiv.org/abs/2601.22656).
 We integrate the Gaussian between channel boundaries using the difference
 of cumulative probabilities, following the pixel integration described by
@@ -258,7 +304,7 @@ This piecewise constant calculation requires a complete uniform mesh.
 It replaces the earlier interpolation of edge-on extinction to star
 particles, so the attenuated stellar fluxes in the updated demo can change
 even at 90°. Angle-specific foreground screens can also be supplied, including
-for AMR data. We ignore scattering into the beam and attenuation of H I.
+for AMR data. We ignore scattering into the beam and dust attenuation of H I.
 
 [image.py](postprocess/image.py) integrates each uniform cube's contribution
 over pixels. For a cube of side $d$, the projected x profile is a top hat of
@@ -286,7 +332,7 @@ conserves total flux within the padded field.
 
 ### Spatially resolved spectra
 
-For each gas cell $j$, [ppv.py](postprocess/ppv.py) combines its integrated
+For Hα and thin H I, [ppv.py](postprocess/ppv.py) combines each cell's integrated
 line flux $F_j$ from Section 2 with the fraction $P_{pj}$ of its projected
 area weight in pixel $p$. Let $G_{jk}$ be the Gaussian probability between
 the two edges of velocity channel $k$, computed as in Section 2. For
@@ -315,7 +361,8 @@ $$
 We store the square root of the second central moment in km/s. This
 observed dispersion includes velocity structure within the beam, thermal
 and instrumental broadening, and the effects of channel sampling. Pixels
-with zero line flux have undefined velocity and dispersion. The figures
+with zero line flux or any negative channels have undefined velocity and
+dispersion. We retain the signed integrated flux. The figures
 mask pixels at or below $10^{-4}$ of the peak integrated flux for that line.
 The two marked spectra come from the brightest pixel in the columns at
 20 and 80 per cent of the cumulative flux along $X$.

@@ -79,6 +79,8 @@ def test_line_cubes(tmp_path, monkeypatch):
         for band in ("hi", "ha"):
             with fits.open(out / folder / f"{band}_cube.fits") as f:
                 assert f[0].header["PROFILE"] == "dtype3d"
+                if band == "hi":
+                    assert f[0].header["HIMODEL"] == "transfer"
                 np.testing.assert_allclose(f["MOMENT1"].data, speed, atol=1e-5)
                 # The 2 pc square covers four pixel widths. The outer pixels may be partial.
                 m0 = f["MOMENT0"].data

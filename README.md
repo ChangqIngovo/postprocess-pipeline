@@ -139,8 +139,9 @@ density. Summing the cube over both spatial axes reproduces its `FLUX` column.
 
 Each line file also contains `MOMENT0` (integrated line flux per pixel),
 `MOMENT1` (mean receding velocity) and `MOMENT2` (observed velocity
-dispersion). The last two are in km/s and are NaN where the line flux is
-zero.
+dispersion). The last two are in km/s and are NaN in empty pixels or
+pixels with absorption below the background. The Hα vacuum reference
+is 6564.614 Å. Regenerate old Hα files to update the spectra and WCS together.
 
 Extract the spectrum of the brightest H I pixel and a 5 × 5 aperture in the
 included edge-on example. This cube has 138 channels of width 5 km/s and
@@ -169,6 +170,8 @@ Use the separate Hα cube for ionised gas kinematics.
 
 The pipeline writes spectral blocks in order. Allow about
 `4 × channels × height × width` bytes per cube plus FITS extensions.
+An H I transfer cube also needs temporary space for a double-precision
+copy before beam smoothing (twice the size of the primary data).
 `summary.json` records each file's shape, units and size. Run `observe`
 on the snapshot to add cubes to a new output folder. The `plot` command
 reads existing FITS products and does not reconstruct missing cubes.
@@ -213,7 +216,7 @@ view and colour scale.
 
 At 0°, 45°, 75° and 90°, the H I flux-weighted
 velocity dispersions are 11.92, 116.25, 158.40 and 163.95 km/s, respectively.
-The integrated H I flux is 235.569 Jy km/s in every view. The edge-on
+The optically thin H I flux is 235.569 Jy km/s in every view. The edge-on
 profile has peaks at −222.5 and +222.5 km/s.
 
 ## Optical light and colours
@@ -299,6 +302,7 @@ unit mismatch. Both coordinates and velocities must be in the galaxy frame.
 |---|---|---|
 | Both lines | `gas_x size temp` | x in kpc, cell side in pc, temperature in K |
 | H I | `nhi` | Neutral atomic hydrogen per cm³ |
+| H I transfer | `gas_x gas_y gas_z`, optional `spin_temp` | All three positions in kpc, spin temperature in K |
 | Hα | `nhii ne` | Protons and electrons per cm³ |
 | X-rays | `gas_x size` plus `temp ne nhii` or `xray_emissivity` | Hot hydrogen, or precomputed intrinsic free–free emissivity in erg/s/cm³ over 0.5–2 keV |
 | Starlight | `star_x birth_mass age star_Z` | x in kpc, initial mass in solar masses, age in Myr, absolute metal mass fraction |
@@ -325,6 +329,32 @@ Alternatively, supply a foreground screen in magnitudes (`gas_av` for Hα,
 files without this tag, the screen applies only at 90°. A mismatched screen
 is rejected. Where both inputs exist, the volume opacity takes precedence.
 The H I calculation is independent of dust.
+
+### H I self-absorption
+
+Use `--hi-model transfer` for 21 cm observations. This is the default
+for DTypeFront3D and 3D gas catalogues, including the synthetic patch.
+The tagged Milky Way example and older inputs without depth default to
+`--hi-model thin` for mass checks. Transfer requires all three positions
+and only the velocity components listed above.
+
+~~~bash
+python -m postprocess observe /path/to/plt00010 --profile dtype3d --bands hi \
+    --hi-model transfer --dv 0.2 --cube --out out-21cm
+~~~
+
+By default the spin temperature follows `spin_temp` if supplied, or the
+kinetic temperature otherwise. Use `--spin-temp 100` for a uniform 100 K.
+The default background is 2.725 K. Set `--hi-background 0` to omit it.
+`--hi-turbulence` adds a physical dispersion in km/s before transfer.
+`--sigma` applies the spectrometer response afterwards.
+
+In transfer mode `hi.fits` includes `TAUPEAK`, the maximum sampled optical
+depth per sky pixel before beam and instrumental smoothing. The H I entry
+in `summary.json` gives the optically thin flux, the observed-to-thin ratio
+and the number of pixels reaching optical depth one. For oblique views
+increase `--hi-rays` from 8 to 16 or 32 to check spatial convergence.
+See the [transfer model](MODEL.md#21-cm-transfer).
 
 The generator adds a one-element string array `model` with value
 `milky-way-v1`. This optional tag sets `OBJECT` and `MODEL` in the FITS

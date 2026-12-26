@@ -50,6 +50,7 @@ def _accumulate(maps, planes, velocity):
     for v, plane in zip(velocity, planes):
         # Online weighted form of Ott et al. arXiv:1208.3737, Sec. 4.3.
         total += plane  # all channels have the same width
+        mean[plane < 0] = np.nan  # emission moments are undefined for absorption spectra
         delta = v - mean  # offset from the preceding mean, km/s
         mean += np.divide(delta * plane, total, out=np.zeros_like(mean), where=total > 0)
         scatter += plane * delta * (v - mean)  # intensity-weighted central sum
@@ -67,7 +68,7 @@ def _moments(maps, header):
     for i, pixels in enumerate((moment0, mean, dispersion)):
         hdu = fits.ImageHDU(pixels, header=header.copy(), name=f"MOMENT{i}")
         if i:
-            hdu.header["BUNIT"] = ("km/s", "NaN where there is no line emission")
+            hdu.header["BUNIT"] = ("km/s", "NaN for empty or absorbing pixels")
         result.append(hdu)
     return result
 

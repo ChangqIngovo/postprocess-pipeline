@@ -33,19 +33,22 @@ def panel(ax, letter, title):
 def line(ax, views, band):
     """Keep absolute line strengths visible even when a narrow face-on peak dominates."""
     peaks = []
+    low = 0.
     for k, view in enumerate(views):
         table = fits.getdata(view.path(band), "SPECTRUM")
         ax.step(table["VELOCITY"], table["FLUX"], where="mid", lw=1.2, **style(k))
         peaks.append(table["FLUX"].max())
+        low = min(low, table["FLUX"].min())
     ax.set_xlabel(r"$v_{\rm los}$ [km s$^{-1}$]")
     ax.set_ylabel(LINES[band], fontsize=10)
-    if min(peaks) > 0 and max(peaks) > 6 * min(peaks):
+    if low == 0 and min(peaks) > 0 and max(peaks) > 6 * min(peaks):
         ax.set_yscale("log")
         ax.set_ylim(min(peaks) / 20, max(peaks) * 1.5)  # show each peak and its shoulders
     else:
         ax.ticklabel_format(axis="y", scilimits=(-2, 3), useMathText=True)
         ax.yaxis.set_major_locator(MaxNLocator(5))
-        ax.set_ylim(0, max(peaks) * 1.1 or 1)
+        high = max(0., max(peaks))
+        ax.set_ylim(1.1 * low, 1.1 * high if high or low else 1)
 
 
 def segments(tables):

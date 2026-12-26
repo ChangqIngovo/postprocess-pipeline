@@ -99,6 +99,9 @@ def layer(views, band):
     peak = max(f.max() for f in fluxes) or 1
     if band in ("hi", "ha", "xray"):
         unit = r"Jy km s$^{-1}$ arcsec$^{-2}$" if band == "hi" else r"erg s$^{-1}$ cm$^{-2}$ arcsec$^{-2}$"
+        if band == "hi" and any(f.min() < 0 for f in fluxes):
+            limit = max(abs(f).max() for f in fluxes)
+            return fluxes, "RdBu_r", Normalize(-limit, limit), unit
         if band == "xray":
             return fluxes, "viridis", LogNorm(peak / 1e4, peak), unit  # four decades in surface brightness
         decades = 3.5 if band == "hi" else 5.0  # line display range in dex

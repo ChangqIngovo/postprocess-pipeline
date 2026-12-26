@@ -151,7 +151,7 @@ def test_incomplete(scene, tmp_path, monkeypatch, capsys):
 
     monkeypatch.setattr(ppv, "blocks", lambda *args: iter(()))
     out = tmp_path / "out"
-    assert main(scene + ["--bands", "hi", "--cube", "--out", str(out)]) == 2
+    assert main(scene + ["--bands", "hi", "--hi-model", "thin", "--cube", "--out", str(out)]) == 2
     assert "incomplete cube" in capsys.readouterr().err
     assert not out.exists()
 
