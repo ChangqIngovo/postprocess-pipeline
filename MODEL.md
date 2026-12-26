@@ -5,7 +5,31 @@ Gas cells set the line emission. The ages, birth masses and metallicities
 of stellar populations set the continuum. This separation lets us test each
 measurement against the integrated spectrum of exactly the same sources.
 
-## 1. A controlled disc
+## 1. Two controlled inputs
+
+### The nominal 1 pc patch
+
+[He et al., QED VI, §2.1–2.2, arXiv:2610.35115](https://arxiv.org/abs/2610.35115)
+describe a local region of a disc using a uniform grid with 1024² × 8192 cells.
+They quote 0.96 pc for their 1 pc run. We adopt this spacing in
+[patch.py](postprocess/patch.py) and model the central 96 × 96 × 192
+cells of a synthetic layer. The volume, thermodynamics, source catalogue
+and velocities are illustrative. The test contains no simulation data.
+
+We normalise the gas distribution to the initial gas surface density of
+50 solar masses per square parsec in QED VI and assume a hydrogen mass
+fraction of 0.74. This sets the hydrogen mass of the patch to about
+314,258 solar masses. We generate correlated density fluctuations about
+a layer with a 35 pc scale height and prescribe a local ionised region.
+We set the electron density to the proton density and assign a temperature
+to each cell. A shear flow and vertical motion make the profiles depend
+on inclination. The old and young stellar populations have assumed surface
+densities of 60 and 5 solar masses per square parsec. They provide a
+continuum test independent of the paper's stellar feedback calculation.
+Foreground dust is integrated only within the finite cutout. Each view
+projects this same volume once, without periodic replication.
+
+### The whole spiral
 
 [demo.py](postprocess/demo.py) generates a 33.6 × 33.6 × 4.2 kpc grid.
 We adopt a radial gas profile with a central depression and a squared

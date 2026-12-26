@@ -4,6 +4,8 @@ import numpy as np
 from astropy import units as u
 from scipy.interpolate import RegularGridInterpolator, interp1d
 
+from .parallel import map_batches
+
 FILTERS = {
     "g": "sdss2010-g",
     "r": "sdss2010-r",
@@ -42,16 +44,25 @@ def load(path):
     return grid
 
 
-def transmission(wave, av):
-    """Return the CCM89 screen transmission for broadcastable Å and A_V arrays."""
+def _curve(wave):
+    """Evaluate CCM89 once per passband before dispatching stellar batches."""
     from dust_extinction.parameter_averages import CCM89
 
+    return CCM89(Rv=3.1)(np.asarray(wave) * u.AA)
+    # Aλ/A_V, Cardelli et al. (1989), also Ksoll et al. arXiv:2007.08391, Eq. 3.
+
+
+def _screen(curve, av):
+    """Convert a normalised extinction law and A_V in mag to transmission."""
     av = np.asarray(av, dtype=float)
     if not np.isfinite(av).all() or np.any(av < 0):
         raise ValueError("A_V must be finite and non-negative.")
-    curve = CCM89(Rv=3.1)(np.asarray(wave) * u.AA)
-    # Aλ/A_V, Cardelli et al. (1989), also Ksoll et al. arXiv:2007.08391, Eq. 3.
     return 10 ** (-0.4 * av * curve)  # Hogg arXiv:2206.00989, Eqs. 31–32
+
+
+def transmission(wave, av):
+    """Return the CCM89 screen transmission for broadcastable Å and A_V arrays."""
+    return _screen(_curve(wave), av)
 
 
 def _age(age, nodes):
@@ -74,10 +85,40 @@ def _model(grid, response):
     sed = interp1d(source, grid["sed"], copy=False, assume_sorted=True)(wave)
     axes = np.log10(grid["Z"]), _age(grid["age"], grid["age"])
     # Our interpolation is bilinear in log Z and log age, keeping Lλ linear.
-    return wave, RegularGridInterpolator(axes, sed, bounds_error=True)
+    # Keep the wavelengths of each SSP together in memory for all workers.
+    return wave, RegularGridInterpolator(axes, np.ascontiguousarray(sed), bounds_error=True)
 
 
-def continuum(data, bands, grid, distance, dust=False):
+def _band(grid, response, points, scale, av, ncores):
+    """Share the filter and SSP grid, then sum independent batches in input order."""
+    from speclite.filters import FilterConvolution
+
+    wave, model = _model(grid, response)
+    convolve = FilterConvolution(response, wave, photon_weighted=True, interpolate=True)
+    curve = _curve(wave) if av is not None else None
+
+    def spectrum(batch):
+        """Return only particle Jy and one summed spectrum for this batch."""
+        flux = model(points[batch])
+        flux *= scale[batch, None]  # Hogg arXiv:2206.00989, Eq. 23
+        if curve is not None:
+            flux *= _screen(curve, av[batch, None])  # Hogg arXiv:2206.00989, Eq. 31
+        jy = 3631 * (convolve(flux) / response.ab_zeropoint.value)
+        # Same photon-counting integral as get_ab_maggies on the fixed grid,
+        # Hogg arXiv:2206.00989, Eqs. 1–3 and Hogg et al. arXiv:astro-ph/0210394, Eq. 4.
+        return batch, jy, flux.sum(axis=0)  # aperture sum, Somerville et al. arXiv:2102.00108
+
+    weights = np.empty_like(scale)
+    total = np.zeros_like(wave)
+    step = max(1, 500_000 // wave.size)  # about 4 MB per spectral array, independent of ncores
+    jobs = (slice(i, i + step) for i in range(0, scale.size, step))
+    for batch, jy, partial in map_batches(spectrum, jobs, ncores):
+        weights[batch] = jy
+        total += partial  # ordered floating-point sum, identical at every worker count
+    return weights, wave, total, response(wave)
+
+
+def continuum(data, bands, grid, distance, dust=False, ncores=1):
     """Return each band's stellar Jy, Å, summed Fλ (erg/s/cm²/Å) and response.
 
     Star particles represent coeval populations with initial mass in Msun,
@@ -116,19 +157,5 @@ def continuum(data, bands, grid, distance, dust=False):
         if band not in FILTERS:
             raise ValueError(f"Unknown stellar band {band}.")
         response = load_filter(FILTERS[band])
-        wave, model = _model(grid, response)
-        weights = np.empty_like(mass)
-        total = np.zeros_like(wave)
-        step = max(1, 500_000 // wave.size)  # about 4 MB per spectral array
-        for start in range(0, mass.size, step):
-            batch = slice(start, start + step)
-            flux = model(points[batch]) * scale[batch, None]  # Hogg arXiv:2206.00989, Eq. 23
-            if dust:
-                flux *= transmission(wave, stars["star_av"][batch, None])
-                # Apply each star's own screen, Hogg arXiv:2206.00989, Eq. 31.
-            weights[batch] = 3631 * response.get_ab_maggies(flux, wave)
-            # Photon counts relative to the 3631 Jy AB reference, Hogg
-            # arXiv:2206.00989, Eqs. 1–3, and Hogg et al. arXiv:astro-ph/0210394, Eq. 4.
-            total += flux.sum(axis=0)  # all stars in the same aperture
-        result[band] = weights, wave, total, response(wave)
+        result[band] = _band(grid, response, points, scale, stars.get("star_av"), ncores)
     return result

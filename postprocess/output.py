@@ -16,6 +16,11 @@ def write(path, band, pixels, edges, axis, density, response, args):
     h["BUNIT"] = (image_unit, "Flux integrated over each pixel")
     h["DISTMPC"] = (args.distance, "Distance in Mpc")
     h["PSFSEC"] = (args.beam, "Gaussian FWHM in arcsec")
+    h["PIXPC"] = (args.map_pixel_pc, "Map pixel width in pc")
+    h["PSFPC"] = (args.beam_pc, "Gaussian FWHM in pc")
+    if line:
+        h["DXMINPC"] = (args.cell_min_pc, "Smallest input gas cell width in pc")
+        h["DXMAXPC"] = (args.cell_max_pc, "Largest input gas cell width in pc")
     h["DUST"] = args.dust and band != "hi"
     angle = args.inclination
     h["INCLIN"] = (angle, "Degrees from face-on")

@@ -2,6 +2,8 @@
 
 import numpy as np
 
+from .parallel import map_batches
+
 PC = 3.085677581491367e18  # cm
 MSUN = 1.98841e33  # g
 MH = 1.673773e-24  # g per H atom, QUOKKA thermophotochemistry_handwritten/network.hpp
@@ -46,7 +48,7 @@ def flux(data, band, distance):
     return luminosity / area  # Bromm & Yoshida arXiv:1102.4638, Eq. 5 integrated over ν
 
 
-def profile(data, weights, edges, sigma_inst=0.0):
+def profile(data, weights, edges, sigma_inst=0.0, ncores=1):
     """Average the summed profile in each velocity channel, per km/s.
 
     Velocities, channel edges and instrumental Gaussian sigma are in km/s.
@@ -71,11 +73,19 @@ def profile(data, weights, edges, sigma_inst=0.0):
 
     thermal = np.sqrt(KB * temp / MH) / 1e5  # km/s, Ma et al. arXiv:2601.22656, §3.3
     sigma = np.hypot(thermal, sigma_inst)  # Ma et al. arXiv:2601.22656, §3.4
-    total = np.zeros_like(width)
-    step = max(1, 1_000_000 // edges.size)  # limit each cell-by-edge array to ~8 MB
-    for start in range(0, weights.size, step):
+    step = max(1, 250_000 // edges.size)  # two ~2 MB cell-by-channel arrays per worker
+
+    def integrate(start):
+        """Integrate one batch without writing to the shared spectrum."""
         cells = slice(start, start + step)
-        z = (edges - velocity[cells, None]) / sigma[cells, None]  # in Gaussian σ
-        fraction = np.diff(ndtr(z), axis=1)  # Cappellari arXiv:1607.08538, Eq. 28
-        total += np.sum(weights[cells, None] * fraction, axis=0)  # sum over cells
+        z = edges - velocity[cells, None]  # velocity relative to the emitting gas, km/s
+        z /= sigma[cells, None]  # offset in Gaussian σ
+        ndtr(z, out=z)  # normal CDF at each channel edge
+        fraction = np.diff(z, axis=1)  # Cappellari arXiv:1607.08538, Eq. 28
+        fraction *= weights[cells, None]  # integrated flux in each channel
+        return fraction.sum(axis=0)  # sum over cells
+
+    total = np.zeros_like(width)
+    for part in map_batches(integrate, range(0, weights.size, step), ncores):
+        total += part  # fixed summation order for all core counts
     return total / width  # mean flux density per km/s

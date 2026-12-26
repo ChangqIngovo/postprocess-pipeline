@@ -13,3 +13,4 @@ dist/
 out*/
 
 !examples/observation/*.fits
+!examples/qed1pc/*.npz

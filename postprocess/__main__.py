@@ -3,6 +3,7 @@
 import argparse
 import json
 import math
+import os
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -23,9 +24,12 @@ def parse(argv):
     """Keep sample generation, SSP preparation, inspection and observation independent."""
     parser = Parser(prog="postprocess", description=__doc__)
     cmds = parser.add_subparsers(dest="action", required=True)
-    sample = cmds.add_parser("demo", help="generate a synthetic spiral disc")
+    sample = cmds.add_parser("demo", help="generate a local 1 pc patch or the original spiral")
     sample.add_argument("file", type=Path)
     sample.add_argument("--seed", type=int, default=42)
+    sample.add_argument("--parts", type=int, default=1, help="write numbered NPZ parts in a new directory")
+    sample.add_argument("--model", choices=["patch", "disc"], default="patch")
+    sample.add_argument("--cell-pc", type=float, help="patch cell width in pc (QED VI default 0.96)")
     prep = cmds.add_parser("prepare", help="cache the BC03 stellar templates")
     prep.add_argument("--archive", type=Path, help="local BC03 tar.gz for offline use")
     prep.add_argument("--ssp", type=Path, default=CACHE)
@@ -42,6 +46,7 @@ def parse(argv):
         cmd.add_argument("--dust", action="store_true", help="use foreground extinction for H-alpha and starlight")
         cmd.add_argument("--ssp", type=Path, default=CACHE)
     obs.add_argument("--bands", nargs="+", help="hi ha visible nir g r i J H Ks, all or auto")
+    obs.add_argument("--ncores", type=int, default=1, help="total CPU worker budget, 1 to 32")
     obs.add_argument("--out", type=Path, default=Path("out"))
     obs.add_argument("--distance", type=float, default=10, help="Mpc")
     obs.add_argument("--pixel-pc", type=float, help="pixel size in pc, default fits ~320 pixels")
@@ -73,25 +78,23 @@ def line(data, band, args):
     n = int(np.ceil(limit / args.dv))
     edges = np.arange(-n, n + 1) * args.dv  # uniform bins about systemic velocity zero
     centers = (edges[1:] + edges[:-1]) / 2  # velocity samples in km/s
-    spectrum = lines.profile(gas, weights[active], edges, args.sigma)
+    spectrum = lines.profile(gas, weights[active], edges, args.sigma, args.workers)
     return weights, centers, spectrum, None
 
 
-def observe(snapshot, bands, args, folder):
+def observe(snapshot, bands, args, folder, grid):
     """Compute all selected products on a single spatial grid and record their units."""
     import numpy as np
     from . import image, lines, output, stars, view
 
     gas = any(b in ("hi", "ha") for b in bands)
     filters = [b for b in bands if b in stars.FILTERS]
-    if filters and not args.ssp.is_file():
-        raise ValueError("missing stellar templates. Run 'python -m postprocess prepare' or set --ssp")
     angle = args.inclination
     data = view.project(snapshot, angle, gas, bool(filters))
     if args.dust and "av_per_pc" in snapshot and ("ha" in bands or filters):
         from . import extinction
 
-        data.update(extinction.columns(snapshot, angle, "ha" in bands, bool(filters)))
+        data.update(extinction.columns(snapshot, angle, "ha" in bands, bool(filters), args.workers))
     fwhm = np.deg2rad(args.beam / 3600) * args.distance * 1000  # small-angle FWHM in kpc
     pixel = None if args.pixel_pc is None else args.pixel_pc / 1000  # pc to kpc
     if pixel is not None and 0 < fwhm < 2 * pixel:
@@ -99,8 +102,12 @@ def observe(snapshot, bands, args, folder):
     edges = image.grid(data, gas, bool(filters), pixel, fwhm, angle)
     continuum = {}
     if filters:
-        grid = stars.load(args.ssp)
-        continuum = stars.continuum(data, filters, grid, args.distance, args.dust)
+        continuum = stars.continuum(data, filters, grid, args.distance, args.dust, args.workers)
+    args.map_pixel_pc = float((edges[0][1] - edges[0][0]) * 1000)  # kpc to pc
+    args.beam_pc = float(fwhm * 1000)  # physical FWHM in pc
+    if gas:
+        args.cell_min_pc = float(np.min(snapshot["size"]))
+        args.cell_max_pc = float(np.max(snapshot["size"]))
     meta = {"settings": vars(args), "bands": {}}
     if "ha" in bands:
         excluded = (data["temp"] < lines.HA_MIN) | (data["temp"] > lines.HA_MAX)
@@ -108,7 +115,7 @@ def observe(snapshot, bands, args, folder):
     for band in bands:
         is_line = band in ("hi", "ha")
         weights, axis, flux, response = line(data, band, args) if is_line else continuum[band]
-        pixels = image.render(data, weights, is_line, edges, fwhm, angle)
+        pixels = image.render(data, weights, is_line, edges, fwhm, angle, args.workers)
         if not np.isfinite(flux).all() or not np.isfinite(pixels).all():
             raise ValueError(f"non-finite prediction for {band}. Check units")
         if not np.isclose(pixels.sum(), weights.sum(), rtol=1e-7, atol=0):
@@ -133,18 +140,22 @@ def run(args):
         print(f"Saved stellar templates to {args.ssp}")
         return
     if args.action == "demo":
-        import numpy as np
-        from . import demo
+        from . import demo, inputs, patch
 
-        if args.file.suffix != ".npz":
-            raise ValueError("choose a new .npz file")
-        data = demo.galaxy(args.seed)
-        with args.file.open("xb") as target:
-            np.savez_compressed(target, **data)
-        print(f"Saved synthetic disc to {args.file}")
+        if args.model == "disc":
+            if args.cell_pc is not None:
+                raise ValueError("--cell-pc is available only for the patch model")
+            data = demo.galaxy(args.seed)
+        else:
+            data = patch.patch(args.seed, patch.CELL_PC if args.cell_pc is None else args.cell_pc)
+        inputs.save(args.file, data, args.parts)
+        print(f"Saved synthetic {args.model} to {args.file} "
+              f"({data['size'].size:,} cells, {data['size'][0]:g} pc each)")
         return
-    from . import inputs
+    from . import inputs, parallel
 
+    if args.action == "observe":
+        parallel.check_cores(args.ncores)
     data = inputs.read(args.file, args.profile, args.stellar_z)
     if args.profile == "disk":
         print("DiskGalaxy includes stars formed during the run only.")
@@ -178,18 +189,35 @@ def run(args):
         print("Dust has no effect on the optically thin H I model.")
     args.out.parent.mkdir(parents=True, exist_ok=True)
     from .plots import plot
+    from . import stars
 
+    grid = None
+    if any(b in stars.FILTERS for b in bands):
+        if not args.ssp.is_file():
+            raise ValueError("missing stellar templates. Run 'python -m postprocess prepare' or set --ssp")
+        grid = stars.load(args.ssp)  # one shared, read-only SSP library for all views
+
+    views = min(len(angles), args.ncores, 4)  # bound simultaneous projected grids
+    workers = args.ncores // views  # split a single budget across the active views
+    print(f"Using {views} concurrent view(s) with {workers} worker(s) per view", flush=True)
     with TemporaryDirectory(dir=args.out.parent) as tmp:
         folder = Path(tmp) / "products"
-        for angle in angles:
+
+        def render_view(angle):
+            """Keep each view's FITS files private until the whole run succeeds."""
             label = f"i{angle:g}" if angle.is_integer() else f"i{angle}"
             target = folder if len(angles) == 1 else folder / label
             target.mkdir(parents=True)
             settings = argparse.Namespace(**vars(args))
             settings.inclination = angle
+            settings.workers = workers
             settings.out = args.out / target.relative_to(folder)
-            observe(data, bands, settings, target)
-        plot(folder)
+            observe(data, bands, settings, target, grid)
+            return angle
+
+        for angle in parallel.map_batches(render_view, angles, views):
+            print(f"Computed {angle:g} deg", flush=True)
+        plot(folder)  # Matplotlib is confined to the main thread
         folder.rename(args.out)
     print(f"Saved {len(bands)} bands at {len(angles)} inclination(s) to {args.out}")
 
@@ -200,6 +228,9 @@ def main(argv=None):
         if sys.version_info < (3, 10):
             raise ValueError("Python 3.10+ required. On Gadi run 'bash examples/setup_gadi.sh'.")
         args = parse(argv)
+        if args.action == "observe" and args.ncores > 1 and "numpy" not in sys.modules:
+            for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+                os.environ[name] = "1"  # avoid a second BLAS pool under each worker
         import numpy as np
 
         with np.errstate(invalid="raise", divide="raise", over="raise"):

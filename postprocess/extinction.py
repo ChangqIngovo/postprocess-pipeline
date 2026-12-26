@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from .parallel import check_cores, map_batches
 from .view import direction
 
 
@@ -79,24 +80,96 @@ def _trace(dust, pos, direction):
     return av
 
 
-def columns(data, inclination, gas, stars):
+def _rays(dust, pos, los, ncores):
+    """Trace independent batches and keep the input order of the emitters."""
+    step = 16_384  # cap temporary face-crossing arrays per worker
+
+    def trace(start):
+        """Return a single batch of extinction values in magnitudes."""
+        batch = slice(start, start + step)
+        return batch, _trace(dust, pos[:, batch], los)
+
+    av = np.empty(pos.shape[1])
+    for batch, values in map_batches(trace, range(0, av.size, step), ncores):
+        av[batch] = values
+    return av
+
+
+def _gas(dust, los, ncores):
+    """All cell centres cross the same sequence of faces until a box boundary."""
+    _, dy, dz = map(float, los)
+    nx, ny, nz = dust.shape
+    path = []
+    y = z = t = 0
+    while y < ny and z < nz:
+        ty = (y + 0.5) / dy if dy else np.inf  # distance to next y face, in cell widths
+        tz = (z + 0.5) / dz if dz else np.inf  # distance to next z face
+        face = min(ty, tz)
+        path.append((y, z, face - t))  # foreground offset and segment length
+        y += ty <= tz  # advance both indices at a corner
+        z += tz <= ty
+        t = face
+
+    step = max(1, 65_536 // (ny * nz))  # independent x slabs, ~512 KiB or one plane
+
+    def slab(start):
+        """Sum only the emitters whose sightline still lies inside the mesh."""
+        rows = slice(start, start + step)
+        block = dust[rows]
+        av = np.zeros_like(block)
+        for y, z, length in path:
+            av[:, y:, z:] += block[:, :ny-y, :nz-z] * length
+            # Foreground (dA_V/ds) Δs, Edenhofer et al. arXiv:2308.01295, Eq. 8.
+        return rows, av
+
+    result = np.empty_like(dust)
+    for rows, av in map_batches(slab, range(0, nx, step), ncores):
+        result[rows] = av
+    return result
+
+
+def _foreground(dust, axis):
+    """Sum through the near face of each cell, excluding the cell itself."""
+    near = np.empty_like(dust)
+    front = np.moveaxis(near, axis, 0)
+    front[0] = 0  # the observer is on the negative side of the mesh
+    np.cumsum(np.moveaxis(dust, axis, 0)[:-1], axis=0, out=front[1:])
+    return near
+
+
+def _stars(dust, near, pos, axis):
+    """Add the fraction of the host cell in front of each star on an axial ray."""
+    shape = np.array(dust.shape)[:, None]
+    inside = (pos >= 0) & (pos < shape)  # half-open boundaries across the sky
+    inside[axis] = True  # clip depths of foreground and background stars instead
+    clipped = np.clip(pos, 0, shape)
+    cells = np.minimum(clipped.astype(int), shape - 1)  # far boundary belongs to final cell
+    depth = clipped[axis] - cells[axis]  # foreground fraction within that cell
+    indices = tuple(cells)
+    av = near[indices] + depth * dust[indices]  # Edenhofer et al. arXiv:2308.01295, Eq. 8
+    return np.where(inside.all(axis=0), av, 0.0)
+
+
+def columns(data, inclination, gas, stars, ncores=1):
     """Return foreground gas_av and/or star_av in magnitudes, in input row order."""
+    check_cores(ncores)
     los = np.array([0, *direction(inclination)])  # receding unit vector
     size, origin, indices, shape = validate(data)
     dust = np.empty(shape)
     dust[indices] = np.asarray(data["av_per_pc"], dtype=float) * size  # mag per cell width
     result = {}
-    for kind, requested in (("gas", gas), ("star", stars)):
-        if not requested:
-            continue
-        if kind == "gas":
-            pos = np.array(indices) + 0.5  # exact cell centres in grid coordinates
+    if inclination in (0, 90):
+        axis = 2 if inclination == 0 else 1  # observer at negative z or y
+        near = _foreground(dust, axis)
+        if gas:
+            result["gas_av"] = near[indices] + 0.5 * dust[indices]  # half the emitting cell
+    elif gas:
+        result["gas_av"] = _gas(dust, los, ncores)[indices]  # restore snapshot order
+    if stars:
+        xyz = _fields(data, ["star_x", "star_y", "star_z"])
+        pos = (np.array(xyz) - origin[:, None]) * (1000 / size)  # kpc to cell widths
+        if inclination in (0, 90):
+            result["star_av"] = _stars(dust, near, pos, axis)
         else:
-            xyz = _fields(data, ["star_x", "star_y", "star_z"])
-            pos = (np.array(xyz) - origin[:, None]) * (1000 / size)  # kpc to cell widths
-        av = np.empty(pos.shape[1])
-        for start in range(0, av.size, 16384):
-            batch = slice(start, start + 16384)
-            av[batch] = _trace(dust, pos[:, batch], los)
-        result[kind + "_av"] = av
+            result["star_av"] = _rays(dust, pos, los, ncores)
     return result

@@ -4,23 +4,30 @@ How does the same rotating disc appear in H I, Hα and starlight?
 This Python pipeline projects gas cells and stellar populations along the same
 line of sight at each requested inclination. Each band yields **one FITS image and one integrated spectrum**.
 
-[Optical maps and colours (PDF)](examples/optical.pdf) ·
-[Inclination comparison (PDF)](examples/inclinations.pdf) ·
-[Integrated colours (CSV)](examples/colours.csv) ·
-[View the eight image–spectrum pairs](examples/observation/preview.png) ·
-[Download the synthetic input](examples/disc.npz) ·
-[Browse the FITS files](examples/observation) ·
-[Read the physical model](MODEL.md)
+[1 pc example (PDF)](examples/qed1pc.pdf) ·
+[Input files](examples/qed1pc) ·
+[Whole spiral (PDF)](examples/inclinations.pdf) ·
+[Physical model](MODEL.md)
 
-## Start with the sample
+## Start with the 1 pc sample
 
-On Gadi, follow the [Gadi setup](#run-on-gadi) before creating an environment.
+On Gadi, use the [PBS instructions](#run-on-gadi). For a local run, the
+default example is a synthetic patch of the disc midplane. We match the
+**0.96 pc** cell width reported for the nominal 1 pc run of
+[He et al., QED VI, §2](https://arxiv.org/abs/2610.35115).
 
-The sample is an analytic, Milky Way-sized spiral viewed edge-on at 10 Mpc.
-It contains 175,616 gas cells of side 300 pc and 21,000 stellar populations.
-We set the H I mass to 5 billion solar masses. The measured 21 cm flux of
-212.224 Jy km/s recovers that mass. This tests the projection and flux
-normalisation independently of the assumptions about star formation.
+| Quantity | Test patch | QED VI 1 pc run |
+|---|---:|---:|
+| Grid | 96 × 96 × 192 | 1024 × 1024 × 8192 |
+| Gas cells | 1,769,472 | 8,589,934,592 |
+| Extent | 92.16 × 92.16 × 184.32 pc | ≈0.98 × 0.98 × 7.84 kpc |
+
+The density, velocity, ionisation and 4,608 stellar populations are generated
+analytically. This test exercises the observing pipeline on a small uniform
+grid. The full simulation needs a separate memory and I/O estimate.
+Pass the **directory** `examples/qed1pc` as one snapshot. It contains four
+numbered NPZ parts. The reader checks completeness and assembles the gas
+and stellar arrays in order before calculating any line of sight.
 
 ~~~bash
 git clone https://github.com/ChangqIngovo/postprocess-pipeline.git
@@ -29,8 +36,8 @@ python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade 'pip>=23'
 python -m pip install -e '.[quokka,test]'
-python -m postprocess check examples/disc.npz
-python -m postprocess observe examples/disc.npz --bands hi ha --out out-lines
+python -m postprocess check examples/qed1pc --dust
+python -m postprocess observe examples/qed1pc --bands hi ha --pixel-pc 0.96 --out out-lines
 ~~~
 
 Use Python 3.10 or newer. For NPZ files alone, `python -m pip install -e .`
@@ -42,12 +49,56 @@ or specify `--ssp /path/to/bc03.npz` for a shared cache.
 
 ~~~bash
 python -m postprocess prepare
-python -m postprocess observe examples/disc.npz --bands all --dust --beam 8 --sigma 5 --out out-disc
+python -m postprocess observe examples/qed1pc --bands all --dust --pixel-pc 0.96 --beam 0.05 --sigma 5 --ncores 4 --out out-patch
 python -m pytest -q
 ~~~
 
-To generate a different realisation, run `python -m postprocess demo disc43.npz --seed 43`.
-The distributed disc uses seed 42. All example products are already in this repository.
+The example uses a common Gaussian beam of 0.05 arcsec, or 2.42 pc FWHM
+at 10 Mpc. This is a test PSF. Use `--beam 0` for an unsmoothed projection.
+The gas grid spacing, map pixel width and PSF FWHM are independent. Gas FITS
+headers give `DXMINPC` and `DXMAXPC`, and all maps give `PIXPC` and `PSFPC`.
+
+![Multi-band images and spectra for the synthetic 1 pc patch](examples/qed1pc.png)
+
+To regenerate the input in a single file or in four parts, choose a new path.
+The default seed is 42. The third example uses exactly 1.00 pc cells at the
+same grid dimensions, so the physical extent also changes.
+
+```bash
+python -m postprocess demo patch.npz
+python -m postprocess demo split-patch --parts 4
+python -m postprocess demo exact.npz --cell-pc 1
+```
+
+## Parallel execution
+
+Use `--ncores N` on `observe` for **1 to 32** CPU workers on one node.
+The command defaults to one worker. Each run reads the input and BC03
+library once. Up to four views run concurrently and divide the budget
+equally. With 32 workers, one view can use up to 32 workers and four views
+use up to eight each. The pipeline processes additional angles as views
+finish. Choose no more cores than your allocation.
+
+The workers share input arrays. They process batches of gas cells, line
+profiles, foreground columns and stellar spectra using NumPy and SciPy.
+The main thread of each view adds each batch in input order to keep
+floating-point reductions reproducible. Axial dust columns use cumulative
+sums. Figure rendering runs serially after the FITS files are complete.
+The per-view `summary.json` records `ncores` and `workers`. For a large input,
+submit fewer simultaneous angles to limit the number of projected arrays
+in memory. A 32-worker allocation does not imply a 32-fold speedup.
+
+## Whole-disc comparison
+
+The original [synthetic spiral](examples/disc.npz) is still available for
+galaxy-scale tests. Its 175,616 cells have a width of 300 pc and it contains
+21,000 stellar populations. Its H I mass of 5 billion solar masses gives
+212.224 Jy km/s at 10 Mpc. To generate another realisation use
+`python -m postprocess demo disc43.npz --model disc --seed 43`.
+
+[Optical maps (PDF)](examples/optical.pdf) ·
+[Integrated colours (CSV)](examples/colours.csv) ·
+[FITS and spectra](examples/observation)
 
 ## Choose the inclination
 
@@ -159,7 +210,7 @@ velocities are in km/s. The x axis is the line of nodes.
 | Between 0° and 90° | `gas_y gas_z vy vz` | `star_y star_z` |
 | 90° | `gas_z vy` | `star_z` |
 
-With `--dust`, the new sample integrates `av_per_pc` (mag/pc) along the
+With `--dust`, each sample integrates `av_per_pc` (mag/pc) along the
 chosen direction. This requires a complete uniform cubic mesh with all three
 gas coordinates, `size` and, for starlight, all three stellar coordinates.
 Alternatively, supply a foreground screen in magnitudes (`gas_av` for Hα,
@@ -167,7 +218,7 @@ Alternatively, supply a foreground screen in magnitudes (`gas_av` for Hα,
 files without this tag, the screen applies only at 90°. A mismatched screen
 is rejected. Where both inputs exist, the volume opacity takes precedence.
 The H I calculation is independent of dust. Regenerate older synthetic files
-with `demo` for new views.
+with `demo --model disc` for new views.
 
 Use `--stellar-z 0.02` only to assume a single stellar
 metal mass fraction when `star_Z` is missing. It will not override measured values.
@@ -252,18 +303,24 @@ your allocation and the location of your checkout.
 qsub -P PROJECT -l storage=gdata/PROJECT -v INCLINATION=0:45:75:90 examples/gadi.pbs
 ```
 
-Omit `-v INCLINATION=...` to use the original edge-on view. A single angle,
-e.g. `-v INCLINATION=30`, also works. For several angles, the PBS script
-generates the comparisons automatically. It loads the same Python module, runs offline on one CPU and
-writes to `out-JOBID`. Production snapshots need more memory because the
-reader holds the leaf arrays in memory.
+The PBS script requests 32 CPUs and 32 GB on one node, sets BLAS and
+OpenMP to one thread per worker, and passes `PBS_NCPUS` to `--ncores`.
+The default input is the 1 pc patch and the default angle is 90°.
+Output goes to `out-JOBID` in the submission directory. The log reports
+elapsed wall time. Use `BEAM=0` for the native projection, or `SAMPLE=disc`
+to run the previous whole-disc example with its original 8 arcsec beam.
+
+```bash
+qsub -P PROJECT -l storage=gdata/PROJECT -v BEAM=0 examples/gadi.pbs
+qsub -P PROJECT -l storage=gdata/PROJECT -v SAMPLE=disc,INCLINATION=0:45:75:90 examples/gadi.pbs
+```
 
 To regenerate figures in an existing output directory, pass its path in
 `PLOT_DIR`. Substitute your actual job directory for `out-JOBID`. This
 runs only the plotting command on the compute node.
 
 ```bash
-qsub -P PROJECT -l storage=gdata/PROJECT -v PLOT_DIR=out-JOBID examples/gadi.pbs
+qsub -P PROJECT -l storage=gdata/PROJECT -l ncpus=1,mem=4GB -v PLOT_DIR=out-JOBID examples/gadi.pbs
 ```
 
 ![Eight edge-on maps and their spectra](examples/observation/preview.png)

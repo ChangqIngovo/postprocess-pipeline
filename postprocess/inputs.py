@@ -1,6 +1,7 @@
 """Match each proposed measurement to the fields it actually uses."""
 
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy as np
 
@@ -12,16 +13,61 @@ GAS = ["gas_x", "size", "temp"]
 STARS = ["star_x", "age", "birth_mass", "star_Z"]
 
 
+def _part(index, count):
+    """Use consecutive numbers and record the expected number of files."""
+    return f"part-{index:04d}-of-{count:04d}.npz"
+
+
+def save(path, data, parts=1):
+    """Write a single NPZ or split each row sequence in the same order."""
+    if not 1 <= parts <= 9999:
+        raise ValueError("--parts must be between 1 and 9999")
+    if parts == 1:
+        if path.suffix != ".npz":
+            raise ValueError("choose a new .npz file")
+        with path.open("xb") as target:
+            np.savez_compressed(target, **data)
+        return
+    if path.exists() or path.suffix:
+        raise ValueError("provide a new directory name for a split sample")
+    chunks = {key: np.array_split(values, parts) for key, values in data.items()}
+    with TemporaryDirectory(dir=path.parent) as tmp:
+        folder = Path(tmp) / "sample"
+        folder.mkdir()
+        for i in range(parts):
+            fields = {key: arrays[i] for key, arrays in chunks.items()}
+            np.savez_compressed(folder / _part(i + 1, parts), **fields)
+        folder.rename(path)
+
+
+def _npz(path):
+    """Read a complete sample, rejecting missing pieces and inconsistent fields."""
+    if path.is_dir():
+        files = sorted(path.glob("part-*-of-*.npz"))
+        expected = [path / _part(i + 1, len(files)) for i in range(len(files))]
+        if not files or files != expected:
+            raise ValueError("need all numbered NPZ parts or a QUOKKA --profile")
+        chunks = [_npz(file) for file in files]
+        if any(part.keys() != chunks[0].keys() for part in chunks):
+            raise ValueError("inconsistent fields across NPZ parts")
+        return {key: np.concatenate([part[key] for part in chunks]) for key in chunks[0]}
+
+    if path.suffix != ".npz":
+        raise ValueError("provide a .npz file or specify --profile dtype3d or disk")
+    snapshot = np.load(path, allow_pickle=False)
+    if not isinstance(snapshot, np.lib.npyio.NpzFile):
+        raise ValueError("expected an NPZ archive of named fields")
+    with snapshot as f:
+        return {k: f[k] for k in f.files}
+
+
 def read(path, profile="npz", stellar_z=None):
     """Load physical arrays. A supplied stellar metallicity may fill a missing field."""
     if profile == "npz":
-        if Path(path).suffix != ".npz":
-            raise ValueError("provide a .npz file or specify --profile dtype3d or disk")
-        snapshot = np.load(path, allow_pickle=False)
-        if not isinstance(snapshot, np.lib.npyio.NpzFile):
-            raise ValueError("expected an NPZ archive of named fields")
-        with snapshot as f:
-            data = {k: f[k] for k in f.files}
+        path = Path(path)
+        if path.match("part-*-of-*.npz"):
+            raise ValueError("pass the sample directory, not an individual NPZ part")
+        data = _npz(path)
     else:
         from . import quokka
 

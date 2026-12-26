@@ -4,6 +4,8 @@ import numpy as np
 from scipy.ndimage import gaussian_filter
 from scipy.sparse import csr_matrix
 
+from .parallel import map_batches
+
 
 def _sigma(fwhm):
     """Convert a circular Gaussian beam FWHM in kpc to its dispersion."""
@@ -54,6 +56,14 @@ def grid(data, gas, stars, pixel, fwhm, inclination=90):
         raise ValueError("Image exceeds 20 million pixels. Increase --pixel-pc.")
 
     count = np.floor(span / pixel).astype(int) + 1  # include both end points
+    if gas and inclination in (0, 90) and np.all(np.isclose(data["size"], pixel * 1000, rtol=1e-7, atol=0)):
+        # Align one pixel per cell instead of shifting an integer-width gas grid half a pixel.
+        nearest = np.rint(span / pixel).astype(int)
+        aligned = np.isclose(span / pixel, nearest, rtol=1e-7, atol=0)
+        count = np.where(aligned, nearest, count)
+        if not pad:
+            # Float32 cell centres can push a boundary a few ulps beyond the last pixel.
+            pixel = max(pixel, np.max(span / count))  # cover the full grid without clipping flux
     count += 2 * int(np.ceil(pad / pixel))  # whole beam on either side
     edges = [c + (np.arange(n + 1) - n / 2) * pixel for c, n in zip(center, count)]
     # Equally spaced edges centred on the source extent.
@@ -95,17 +105,27 @@ def _overlap(position, side, edges, widths=(1, 0)):
     return csr_matrix((fraction, col, offsets), shape=(len(side), n))
 
 
-def render(data, weights, gas, edges, fwhm, inclination=90):
+def render(data, weights, gas, edges, fwhm, inclination=90, ncores=1):
     """Project uniform cubes or point stars, returning a smoothed [height, x] map."""
     widths = _widths(inclination)
     x, z = edges
     weights = np.asarray(weights, dtype=float)
     if gas:
         side = np.asarray(data["size"], dtype=float) / 1000  # pc to kpc
-        fx = _overlap(data["gas_x"], side, x)
-        fz = _overlap(data["gas_z"], side, z, widths)
-        image = (fz.T @ fx.multiply(weights[:, None])).toarray()
-        # Each cell contributes its flux times the product of its x and z overlaps.
+        sx, sz = np.asarray(data["gas_x"]), np.asarray(data["gas_z"])
+        image = np.zeros((z.size - 1, x.size - 1))
+
+        def project(batch):
+            """Accumulate independent cell footprints without a shared write."""
+            fx = _overlap(sx[batch], side[batch], x)
+            fz = _overlap(sz[batch], side[batch], z, widths)
+            return fz.T @ fx.multiply(weights[batch, None])  # cell flux times both overlaps
+
+        step = 32_768  # limit the sparse footprint arrays for large grids
+        batches = (slice(i, i + step) for i in range(0, side.size, step))
+        for part in map_batches(project, batches, ncores):
+            rows = part.tocoo()  # sparse product has one entry per occupied pixel
+            image[rows.row, rows.col] += rows.data
     else:
         image, _, _ = np.histogram2d(
             data["star_z"], data["star_x"], (z, x), weights=weights

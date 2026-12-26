@@ -25,4 +25,4 @@ print(sys.executable, sys.version)
 "$py" -m pip install --upgrade 'pip>=23'
 "$py" -m pip install -e '.[quokka,test]'
 "$py" -m pip check
-"$py" -m postprocess check examples/disc.npz
+"$py" -m postprocess check examples/qed1pc
