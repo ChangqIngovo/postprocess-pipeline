@@ -1,4 +1,4 @@
-"""Project along y onto a common x–z plane. Each pixel stores flux."""
+"""Render flux per pixel from centres already projected to (x, z sin i − y cos i)."""
 
 import numpy as np
 from scipy.ndimage import gaussian_filter
@@ -12,8 +12,17 @@ def _sigma(fwhm):
     return fwhm / np.sqrt(8 * np.log(2))  # Ma et al. arXiv:2601.22656, §3.4
 
 
-def grid(data, gas, stars, pixel, fwhm):
-    """Return x and z edges in kpc, including the full beam around each source."""
+def _widths(inclination):
+    """Return the larger and smaller projected widths of a unit cube in height."""
+    if not 0 <= inclination <= 90:
+        raise ValueError("Inclination must be between 0 and 90 degrees.")
+    angle = np.deg2rad(min(inclination, 90 - inclination))  # exact zero at both poles
+    return np.cos(angle), np.sin(angle)  # top-hat widths from the y and z axes
+
+
+def grid(data, gas, stars, pixel, fwhm, inclination=90):
+    """Return sky edges in kpc including the projected cubes and the full beam."""
+    a, b = _widths(inclination)
     if not (gas or stars):
         raise ValueError("Select gas, stars or both for the image.")
     low = np.full(2, np.inf)
@@ -22,8 +31,10 @@ def grid(data, gas, stars, pixel, fwhm):
         if not needed:
             continue
         pos = np.asarray([data[key + "_x"], data[key + "_z"]], dtype=float)
-        half = np.asarray(data["size"], dtype=float) / 2000 if key == "gas" else 0
-        # Half a cell side in kpc, or zero for a point source.
+        half = 0  # point sources have no intrinsic extent
+        if key == "gas":
+            radius = np.asarray(data["size"], dtype=float) / 2000  # half side, kpc
+            half = np.array([radius, (a + b) * radius])  # vertical supports add
         low = np.minimum(low, (pos - half).min(axis=1))  # lower faces
         high = np.maximum(high, (pos + half).max(axis=1))  # upper faces
 
@@ -49,10 +60,20 @@ def grid(data, gas, stars, pixel, fwhm):
     return tuple(edges)
 
 
-def _overlap(position, side, edges):
+def _cdf(u, a, b):
+    """Integrate two convolved top hats at offset u in cell units, a ≥ b > 0."""
+    d = np.maximum(0, (a + b) / 2 - np.abs(u))  # distance from nearest outer edge
+    ramp = np.minimum(d, b)  # width sampled on the triangular wing
+    tail = (d - ramp + 0.5 * ramp * (ramp / b)) / a  # rectangle plus triangle
+    return np.where(u < 0, tail, 1 - tail)  # reflection about the cell centre
+
+
+def _overlap(position, side, edges, widths=(1, 0)):
     """Return the fraction of each cell along one axis in each intersected bin."""
-    left = np.asarray(position, dtype=float) - side / 2  # left cell face
-    right = left + side  # right cell face
+    a, b = widths
+    position = np.asarray(position, dtype=float)
+    half = side * (a + b) / 2  # projected half-width
+    left, right = position - half, position + half  # projected faces
     n = len(edges) - 1
     first = np.searchsorted(edges, left, side="right") - 1  # first touched bin
     stop = np.searchsorted(edges, right)  # exclusive upper bin
@@ -63,20 +84,26 @@ def _overlap(position, side, edges):
     offsets = np.r_[0, np.cumsum(count)]  # start of each sparse row
     cell = np.repeat(np.arange(len(side)), count)
     col = first[cell] + np.arange(cell.size) - offsets[cell]  # consecutive bins
-    lo = np.maximum(edges[col], left[cell])  # intersection of two intervals
-    hi = np.minimum(edges[col + 1], right[cell])
-    fraction = (hi - lo) / side[cell]  # overlap length divided by cell width
+    if b == 0:  # along x or for an axis-aligned view
+        lo = np.maximum(edges[col], left[cell])  # intersection of two intervals
+        hi = np.minimum(edges[col + 1], right[cell])
+        fraction = (hi - lo) / side[cell]  # overlap length divided by cell width
+    else:
+        lo = (edges[col] - position[cell]) / side[cell]  # lower edge in cell units
+        hi = (edges[col + 1] - position[cell]) / side[cell]  # upper edge
+        fraction = _cdf(hi, a, b) - _cdf(lo, a, b)  # exact bin integral
     return csr_matrix((fraction, col, offsets), shape=(len(side), n))
 
 
-def render(data, weights, gas, edges, fwhm):
-    """Project uniform cubes or point stars and return a beam-smoothed [z, x] map."""
+def render(data, weights, gas, edges, fwhm, inclination=90):
+    """Project uniform cubes or point stars, returning a smoothed [height, x] map."""
+    widths = _widths(inclination)
     x, z = edges
     weights = np.asarray(weights, dtype=float)
     if gas:
         side = np.asarray(data["size"], dtype=float) / 1000  # pc to kpc
         fx = _overlap(data["gas_x"], side, x)
-        fz = _overlap(data["gas_z"], side, z)
+        fz = _overlap(data["gas_z"], side, z, widths)
         image = (fz.T @ fx.multiply(weights[:, None])).toarray()
         # Each cell contributes its flux times the product of its x and z overlaps.
     else:

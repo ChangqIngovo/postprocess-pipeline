@@ -3,6 +3,8 @@
 import numpy as np
 from astropy.io import fits
 
+from .view import direction
+
 
 def write(path, band, pixels, edges, axis, density, response, args):
     """Place the spatial map and its full-aperture spectrum in one FITS file."""
@@ -16,11 +18,14 @@ def write(path, band, pixels, edges, axis, density, response, args):
     h["DISTMPC"] = (args.distance, "Distance in Mpc")
     h["PSFSEC"] = (args.beam, "Gaussian FWHM in arcsec")
     h["DUST"] = args.dust and band != "hi"
-    h["LOS"] = "+y"
+    angle = args.inclination
+    h["INCLIN"] = (angle, "Degrees from face-on")
+    h["LOS"] = {0: "+z", 90: "+y"}.get(angle, "+y sin(i) +z cos(i)")
+    h["LOSY"], h["LOSZ"] = direction(angle)  # receding line-of-sight vector in y,z
     h["PROFILE"] = args.profile
     if args.stellar_z is not None and not line:
         h["ZASSUME"] = (args.stellar_z, "Assumed stellar metal mass fraction")
-    for i, (coord, values) in enumerate(zip("XZ", edges), start=1):
+    for i, (coord, values) in enumerate(zip(("X", "Z" if angle == 90 else "SKYH"), edges), start=1):
         h[f"CTYPE{i}"] = coord
         h[f"CUNIT{i}"] = "kpc"
         h[f"CRPIX{i}"] = 1.0
@@ -42,7 +47,7 @@ def write(path, band, pixels, edges, axis, density, response, args):
     return {"flux": float(pixels.sum()), "unit": image_unit, "samples": len(axis)}
 
 
-def preview(folder, bands):
+def preview(folder, bands, angle=90):
     """Draw each map and its integrated spectrum from the saved FITS data."""
     from matplotlib.figure import Figure
     from matplotlib.colors import AsinhNorm
@@ -50,8 +55,12 @@ def preview(folder, bands):
 
     names = {"hi": "H I  21 cm", "ha": "Hα", "Ks": "2MASS  Ks"}
     colors = {"hi": "#256e96", "ha": "#b34036", "g": "#168576", "r": "#935531", "i": "#8e4564"}
-    fig = Figure(figsize=(12, 2.2 * len(bands) + 0.7), layout="constrained")
-    axes = fig.subplots(len(bands), 2, squeeze=False, width_ratios=[1.85, 1])
+    shape = fits.getheader(folder / f"{bands[0]}.fits")
+    ratio = shape["NAXIS2"] / shape["NAXIS1"]  # image height relative to width
+    height = np.clip(5 * ratio + 0.8, 2.3, 5.8)  # retain space for long spectra
+    fig = Figure(figsize=(12, height * len(bands) + 0.7), layout="constrained")
+    axes = fig.subplots(len(bands), 2, squeeze=False, width_ratios=[1.8 if ratio < 0.55 else 1, 1])
+    ylabel = {0: "−y", 90: "z"}.get(angle, "Sky height")
     for band, (left, right) in zip(bands, axes):
         with fits.open(folder / f"{band}.fits") as hdus:
             im, h = hdus[0].data, hdus[0].header
@@ -67,7 +76,7 @@ def preview(folder, bands):
                         norm=AsinhNorm(peak / 150, vmin=0, vmax=peak))
             left.set_title(label, loc="left", weight="bold")
             left.set_title(f"Σ = {im.sum():.4g} {h['BUNIT']}", loc="right", fontsize=10)
-            left.set(xlabel="x  [kpc]", ylabel="z  [kpc]")
+            left.set(xlabel="x  [kpc]", ylabel=ylabel + "  [kpc]")
             left.yaxis.set_major_locator(MaxNLocator(4))
             line = band in ("hi", "ha")
             axis = spec.field(0) if line else spec.field(0) / 1e4  # Å to µm
@@ -80,5 +89,6 @@ def preview(folder, bands):
             right.set_ylim(bottom=0)
             right.margins(x=0)
             right.grid(axis="y", alpha=0.22)
-    fig.suptitle("Edge-on view     /     Full-aperture spectra", weight="bold", size=15)
+    view = {0: "Face-on", 90: "Edge-on"}.get(angle, "Inclined")
+    fig.suptitle(f"{view}   ·   i = {angle:g}°      /      Full-aperture spectra", weight="bold", size=15)
     fig.savefig(folder / "preview.png", dpi=145)

@@ -1,1 +1,1 @@
-"""Mock observations of nearby galaxies viewed along the y axis."""
+"""Mock observations of nearby galactic discs at a chosen inclination."""

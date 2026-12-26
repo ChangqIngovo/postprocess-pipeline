@@ -4,12 +4,12 @@ from pathlib import Path
 
 import numpy as np
 
-from . import lines
+from . import lines, view
 
 GROUPS = {"hi": ["hi"], "ha": ["ha"], "visible": ["g", "r", "i"], "nir": ["J", "H", "Ks"]}
 BANDS = sum(GROUPS.values(), [])
-GAS = ["gas_x", "gas_z", "size", "vy", "temp"]
-STARS = ["star_x", "star_z", "age", "birth_mass", "star_Z"]
+GAS = ["gas_x", "size", "temp"]
+STARS = ["star_x", "age", "birth_mass", "star_Z"]
 
 
 def read(path, profile="npz", stellar_z=None):
@@ -58,12 +58,45 @@ def problem(data, fields):
     return ""
 
 
-def assess(data, dust=False):
-    """Check both line models independently and the shared stellar model once."""
-    hi = problem(data, GAS + ["nhi"])
-    ha = problem(data, GAS + ["nhii", "ne"] + (["gas_av"] if dust else []))
-    stars = problem(data, STARS + (["star_av"] if dust else []))
-    return {"hi": hi, "ha": ha, "visible": stars, "nir": stars}
+def _screen(data, inclination):
+    """Validate a volume opacity or the viewing angle of stored foreground screens."""
+    if "av_per_pc" in data:
+        from . import extinction
+
+        try:
+            extinction.validate(data)
+        except ValueError as exc:
+            return str(exc)
+        return ""
+    angle = np.asarray(data.get("av_inclination", 90))
+    if angle.size != 1 or angle.dtype.kind not in "iuf" or not np.isclose(angle.item(), inclination, rtol=0, atol=1e-5):
+        return f"need av_per_pc or a foreground screen with av_inclination={inclination:g}"
+    return ""
+
+
+def assess(data, dust=False, inclination=90):
+    """Only require components with nonzero coefficients in this projection."""
+    view.direction(inclination)
+    gas = GAS.copy()
+    stars = STARS.copy()
+    if inclination < 90:
+        gas += ["gas_y", "vz"]
+        stars += ["star_y"]
+    if inclination > 0:
+        gas += ["gas_z", "vy"]
+        stars += ["star_z"]
+    hi = problem(data, gas + ["nhi"])
+    ha = problem(data, gas + ["nhii", "ne"])
+    light = problem(data, stars)
+    if dust:
+        issue = _screen(data, inclination)
+        if "av_per_pc" in data:
+            ha = ha or issue
+            light = light or issue or problem(data, ["star_x", "star_y", "star_z"])
+        else:
+            ha = ha or issue or problem(data, ["gas_x", "gas_av"])
+            light = light or issue or problem(data, ["star_x", "star_av"])
+    return {"hi": hi, "ha": ha, "visible": light, "nir": light}
 
 
 def choose(request, status):

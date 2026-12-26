@@ -2,7 +2,7 @@
 
 How does the same rotating disc appear in H I, Hα and starlight?
 This Python pipeline projects gas cells and stellar populations along the same
-line of sight. Each band yields **one FITS image and one integrated spectrum**.
+line of sight at each requested inclination. Each band yields **one FITS image and one integrated spectrum**.
 
 [View the eight image–spectrum pairs](examples/observation/preview.png) ·
 [Download the synthetic input](examples/disc.npz) ·
@@ -46,6 +46,33 @@ python -m pytest -q
 To generate a different realisation, run `python -m postprocess demo disc43.npz --seed 43`.
 The distributed disc uses seed 42. All example products are already in this repository.
 
+## Choose the inclination
+
+Set `--inclination` (or `-i`) to one or more angles in degrees. The angle
+is measured from the disc normal. Use 0 for face-on, 90 for edge-on
+(the default), or any intermediate value, including fractional degrees.
+
+```bash
+python -m postprocess check examples/disc.npz -i 0 45 75 90 --dust
+python -m postprocess observe examples/disc.npz --bands hi ha -i 37.5 --out out-tilted
+python -m postprocess observe examples/disc.npz --bands all --inclination 0 45 75 90 --dust --beam 8 --sigma 5 --out out-views
+python examples/compare.py out-views
+```
+
+A single angle writes directly to the requested folder. Multiple angles
+produce `i0/`, `i45/`, `i75/` and `i90/` in this example. Each folder contains
+its own maps, spectra, summary and preview. The optional comparison script
+reads the H I spectra and the available H I, Hα, g and Ks images from the
+centred demo outputs. It creates `inclinations.png` in the parent folder.
+
+![The sample at four inclinations](examples/inclinations.png)
+
+All four columns span 36 kpc. Each image row shares a single display stretch.
+Spectra are normalised to their own peaks for comparison. The FITS spectra
+retain their physical units. At 0°, 45°, 75° and 90°, the H I flux-weighted
+velocity dispersions are 11.5, 105.2, 143.3 and 148.4 km/s, respectively.
+The integrated H I flux is 212.224 Jy km/s in every view.
+
 ## Choose a measurement
 
 | Selection after `--bands` | Map per pixel | Full-aperture spectrum |
@@ -56,10 +83,10 @@ The distributed disc uses seed 42. All example products are already in this repo
 | `nir` | 2MASS `J H Ks` flux densities, Jy | Stellar continuum in the same units |
 
 - Combine groups or individual filters, e.g. `--bands hi ha g Ks`. Names are case-sensitive.
-- `all` requires every band. `auto` explicitly selects the subset supported by the fields.
+- `all` requires every band. `auto` explicitly selects the bands supported at every requested angle.
   If this includes starlight the SSP cache is still required.
 - `check` lists available fields and explains each exclusion. Run it with the same
-  `--dust`, `--profile` and `--stellar-z` options as the observation.
+  `--inclination`, `--dust`, `--profile` and `--stellar-z` options as the observation.
 - An invalid selection, missing mandatory array, incompatible shape, invalid value or
   existing output directory produces `WARNING` on stderr and exit status 2.
   A mixed request fails together. The final directory appears only after all products succeed.
@@ -77,15 +104,31 @@ unit mismatch. Both coordinates and velocities must be in the galaxy frame.
 
 | Required for | Field names | Units or convention |
 |---|---|---|
-| Both lines | `gas_x gas_z size vy temp` | x, z in kpc, cubic cell side in pc, receding velocity in km/s, kinetic temperature in K |
-| H I | `nhi` | Number of neutral atomic H atoms per cm³ |
+| Both lines | `gas_x size temp` | x in kpc, cell side in pc, temperature in K |
+| H I | `nhi` | Neutral atomic hydrogen per cm³ |
 | Hα | `nhii ne` | Protons and electrons per cm³ |
-| Starlight | `star_x star_z birth_mass age star_Z` | x, z in kpc, initial mass in solar masses, age in Myr, absolute metal mass fraction |
-| Hα with `--dust` | `gas_av` | Foreground visual extinction to each gas cell in mag |
-| Starlight with `--dust` | `star_av` | Foreground visual extinction to each star in mag |
+| Starlight | `star_x birth_mass age star_Z` | x in kpc, initial mass in solar masses, age in Myr, absolute metal mass fraction |
 
-The sample also contains `gas_y` and `star_y`. Only the sample generator needs depth
-to compute extinction. Use `--stellar-z 0.02` only to assume a single stellar
+Add the components below for the requested angle. Positions are in kpc and
+velocities are in km/s. The x axis is the line of nodes.
+
+| Inclination | Gas lines | Starlight |
+|---|---|---|
+| 0° | `gas_y vz` | `star_y` |
+| Between 0° and 90° | `gas_y gas_z vy vz` | `star_y star_z` |
+| 90° | `gas_z vy` | `star_z` |
+
+With `--dust`, the new sample integrates `av_per_pc` (mag/pc) along the
+chosen direction. This requires a complete uniform cubic mesh with all three
+gas coordinates, `size` and, for starlight, all three stellar coordinates.
+Alternatively, supply a foreground screen in magnitudes (`gas_av` for Hα,
+`star_av` for stars) and set the scalar `av_inclination` in degrees. For old
+files without this tag, the screen applies only at 90°. A mismatched screen
+is rejected. Where both inputs exist, the volume opacity takes precedence.
+The H I calculation is independent of dust. Regenerate older synthetic files
+with `demo` for new views.
+
+Use `--stellar-z 0.02` only to assume a single stellar
 metal mass fraction when `star_Z` is missing. It will not override measured values.
 
 ## Read QUOKKA output
@@ -94,7 +137,7 @@ Run `check` before processing a plotfile. The two profiles follow
 [QUOKKA at ee7e2ed](https://github.com/quokka-astro/quokka/tree/ee7e2ed807e8f7ff9354918d82c668881687a2c3).
 They require a three-dimensional Cartesian AMReX plotfile in CGS with
 `metadata.yaml`. The reader retains the plotfile coordinates. The disc must
-already lie in the x–y plane. The observer is on the negative y axis.
+already lie in the x–y plane. The observer is on the negative y axis at 90° and the negative z axis at 0°.
 
 ~~~bash
 python -m postprocess check /path/to/plt00010 --profile dtype3d
@@ -116,8 +159,10 @@ to the NPZ schema or add a reader in [quokka.py](postprocess/quokka.py).
 
 ## Read the products
 
-Each file has a primary image indexed as `[z, x]` and a `SPECTRUM` table.
-The linear spatial coordinates are in kpc. The line spectra contain velocity
+Each file has a primary image indexed as `[sky height, x]` and a `SPECTRUM` table.
+The linear spatial coordinates are in kpc. The FITS header records the
+inclination in degrees (`INCLIN`) and the receding direction (`LOSY`, `LOSZ`).
+The vertical coordinate runs from −y at 0° to +z at 90°. The line spectra contain velocity
 centres and channel-averaged flux density. The continuum records the received
 stellar spectrum over the filter range and the separate response curve.
 `summary.json` gives integrated fluxes, units and run settings.
@@ -163,10 +208,12 @@ from the repository root, replacing `PROJECT` and the storage mount with
 your allocation and the location of your checkout.
 
 ```bash
-qsub -P PROJECT -l storage=gdata/PROJECT examples/gadi.pbs
+qsub -P PROJECT -l storage=gdata/PROJECT -v INCLINATION=0:45:75:90 examples/gadi.pbs
 ```
 
-The PBS script loads the same Python module, runs offline on one CPU and
+Omit `-v INCLINATION=...` to use the original edge-on view. A single angle,
+e.g. `-v INCLINATION=30`, also works. For several angles, the PBS script
+runs the comparison script automatically. It loads the same Python module, runs offline on one CPU and
 writes to `out-JOBID`. Production snapshots need more memory because the
 reader holds the leaf arrays in memory.
 

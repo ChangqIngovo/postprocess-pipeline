@@ -10,5 +10,10 @@ module load python3/3.11.7
 unset PYTHONHOME PYTHONPATH VIRTUAL_ENV
 set -u
 export MPLBACKEND=Agg OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+# Pass -v INCLINATION=0:45:90 for a sequence of views.
+IFS=: read -ra angles <<< "${INCLINATION:-90}"
 .venv-gadi/bin/python -m postprocess observe examples/disc.npz \
-    --bands all --dust --beam 8 --sigma 5 --out "out-$PBS_JOBID"
+    --inclination "${angles[@]}" --bands all --dust --beam 8 --sigma 5 --out "out-$PBS_JOBID"
+if [[ ! -f "out-$PBS_JOBID/hi.fits" ]]; then
+    .venv-gadi/bin/python examples/compare.py "out-$PBS_JOBID"
+fi

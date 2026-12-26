@@ -1,6 +1,6 @@
 # From the simulation to the observer
 
-The comparison fixes the distance, viewing direction and spatial grid.
+At each inclination all bands share one distance, viewing direction and spatial grid.
 Gas cells set the line emission. The ages, birth masses and metallicities
 of stellar populations set the continuum. This separation lets us test each
 measurement against the integrated spectrum of exactly the same sources.
@@ -14,7 +14,7 @@ Eq. 4](https://arxiv.org/abs/1608.00971). Four logarithmic spiral arms with
 a pitch angle of 13 degrees modulate the disc, motivated by
 [Reid et al., arXiv:1910.03357](https://arxiv.org/abs/1910.03357).
 We impose a flat outer rotation speed of 220 km/s and add random bulk
-motions with a dispersion of 7 km/s. The two peaks in the H I spectrum
+motions with a dispersion of 7 km/s independently along y and z. The two peaks in the edge-on H I spectrum
 trace the approaching and receding sides of the disc.
 
 We prescribe the neutral and ionised densities separately. We place the
@@ -22,6 +22,28 @@ young stars preferentially where the ionised density is high. The old and
 young populations have birth masses of 4.98 × 10¹⁰ and 2 × 10⁸ solar masses,
 respectively. Their joint distribution is a test input. The sample does
 not solve for the ionisation balance or conserve ionising photons.
+
+### Inclining the disc
+
+[view.py](postprocess/view.py) rotates the viewing basis about the x axis.
+The disc lies in the x–y plane. The inclination $i$ is the angle between the
+disc normal and the receding line of sight. For each gas cell and stellar
+population we use
+
+$$
+X=x,\quad H=z\sin i-y\cos i,\quad
+\hat{\boldsymbol n}=(0,\sin i,\cos i),\quad
+v_{\rm los}=v_y\sin i+v_z\cos i .
+$$
+
+The observer lies on the negative side of $\hat{\boldsymbol n}$.
+The edge-on view recovers the original x–z map and $v_y$. Face-on, the image
+coordinates are $(x,-y)$ and the spectrum samples $v_z$. For circular rotation
+the in-plane component reduces to [Sofue, arXiv:1608.08350, Eq. 30](https://arxiv.org/abs/1608.08350).
+In the face-on view the width is set by vertical gas motions and thermal
+and instrumental broadening. The optically thin integrated H I flux remains
+constant with inclination. With no dust the integrated stellar spectrum
+also remains constant because the aperture covers the entire disc.
 
 ## 2. Gas emission
 
@@ -53,7 +75,7 @@ This is our temperature cut. We omit collisional excitation, fine structure
 and unresolved clumping. The emissivity depends on the product of the two
 number densities and can therefore depend strongly on spatial resolution.
 
-The centre of each Gaussian line is the cell velocity along +y. The variance is
+The centre of each Gaussian line is the projected cell velocity $v_{\rm los}$. The variance is
 
 $$
 \sigma_v^2=k_{\rm B}T/m_{\rm H}+\sigma_{\rm inst}^2.
@@ -103,16 +125,30 @@ using the Cardelli, Clayton & Mathis (1989) curve at $R_V=3.1$, also given in
 The synthetic disc estimates $A_V=N_{\rm H}/(2.21\times10^{21}\ \mathrm{cm}^{-2})$
 in magnitudes from the foreground column up to the source, using
 [Güver & Özel, arXiv:0903.2057, Eq. 1](https://arxiv.org/abs/0903.2057).
-Real inputs must supply the corresponding per-source extinction. We ignore
-scattered light entering the beam. The effect on H I is set to zero.
+[extinction.py](postprocess/extinction.py) integrates the supplied extinction
+per parsec along the ray from each source toward the observer. For each crossed
+cell it adds the path length times the local extinction rate, as in
+[Edenhofer et al., arXiv:2308.01295, Eq. 8](https://arxiv.org/abs/2308.01295).
+We stop at the cell centre for Hα and at the particle position for stars.
+This piecewise constant calculation requires a complete uniform mesh.
+It replaces the earlier interpolation of edge-on extinction to star
+particles, so the attenuated stellar fluxes in the updated demo can change
+even at 90°. Angle-specific foreground screens can also be supplied, including
+for AMR data. We ignore scattering into the beam and attenuation of H I.
 
-[image.py](postprocess/image.py) divides a gas cell's flux between pixels
-according to their geometric overlap with its projected square. Stars enter
-as point sources. A common circular Gaussian PSF can then smooth all maps.
-The grid extends by five beam dispersions on each side.
+[image.py](postprocess/image.py) integrates each uniform cube's contribution
+over pixels. For a cube of side $d$, the projected x profile is a top hat of
+width $d$. Along the vertical axis the profile is the convolution of two
+normalised top hats of widths $d\sin i$ and $d\cos i$, since the y and z
+coordinates are independently uniform within a cell. The profile is triangular
+at 45°, trapezoidal at other intermediate inclinations and uniform at both
+endpoints. Integrating this profile conserves flux under AMR refinement.
+Stars enter as point sources. A common circular Gaussian PSF smooths the maps
+on a grid padded by five beam dispersions on each side.
 
 | Option | Default | Interpretation |
 |---|---:|---|
+| --inclination | 90 | One or more angles in degrees, face-on at 0 and edge-on at 90 |
 | --distance | 10 | Distance in Mpc |
 | --pixel-pc | automatic | About 320 pixels along the long axis, at least two per nonzero FWHM |
 | --beam | 0 | Spatial FWHM in arcseconds |

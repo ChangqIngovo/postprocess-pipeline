@@ -6,7 +6,9 @@ disk: DiskGalaxy stars formed during the run only. CIC particles mix old
 stars and dark matter. Neither stellar metallicity nor gas ionization is
 imputed. Supply --stellar-z separately for stellar observations.
 
-Coordinates retain the plotfile origin. The observer looks along +y.
+Coordinates retain the plotfile origin. For line spectra, an edge-on
+view uses vy, a face-on view uses vz and intermediate inclinations use
+both. Band selection checks the required components for the chosen view.
 """
 
 from pathlib import Path
@@ -74,7 +76,11 @@ def _gas(ds):
     e = data["boxlib", "gasInternalEnergy"].d / rho  # Wibking & Krumholz arXiv:2110.01792
     gas["temp"] = e * rho_sp / (1.5 * n * k_B.cgs.value)  # Watt et al. arXiv:2612.10490
     # QUOKKA EOS.hpp:304-324 and :436, all three species have gamma = 5/3.
-    gas["vy"] = data["boxlib", "y-GasMomentum"].d / rho / 1e5  # Wibking & Krumholz arXiv:2110.01792
+    for axis in "yz":
+        key = f"{axis}-GasMomentum"
+        if key in fields:  # Leave absent velocities unset for inclination checks.
+            gas[f"v{axis}"] = data["boxlib", key].d / rho / 1e5
+            # Momentum density to km/s, Wibking & Krumholz arXiv:2110.01792.
     return gas
 
 

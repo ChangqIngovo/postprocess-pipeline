@@ -15,19 +15,52 @@ def test_footprint():
     assert_allclose(image, [[3, 1], [9, 3]])
 
 
-def test_refine():
+@pytest.mark.parametrize("angle", [0, 1e-10, 23, 45, 71, 90 - 1e-10, 90])
+def test_refine(angle):
     """Eight uniform children yield the same projected flux as their parent."""
     child = np.array(np.meshgrid([-0.5, 0.5], [-0.5, 0.5], [-0.5, 0.5]))
+    i = np.deg2rad(angle)
+    vertical = child[2] * np.sin(i) - child[1] * np.cos(i)  # projected child centres
     gas = {
         "gas_x": np.r_[0, child[0].ravel()],
-        "gas_z": np.r_[0, child[2].ravel()],
+        "gas_z": np.r_[0, vertical.ravel()],
         "size": [2000] + [1000] * 8,
     }
-    edges = grid(gas, True, False, 0.37, 0.7)
-    parent = render(gas, [8] + [0] * 8, True, edges, 0.7)
-    children = render(gas, [0] + [1] * 8, True, edges, 0.7)
+    edges = grid(gas, True, False, 0.37, 0.7, inclination=angle)
+    parent = render(gas, [8] + [0] * 8, True, edges, 0.7, inclination=angle)
+    children = render(gas, [0] + [1] * 8, True, edges, 0.7, inclination=angle)
     assert_allclose(parent, children, atol=1e-14)
     assert_allclose(parent.sum(), 8)
+
+
+def test_triangle():
+    """Equal projected widths produce a triangular density at 45 degrees."""
+    gas = {"gas_x": [0], "gas_z": [3], "size": [1000]}
+    half = np.sqrt(2) / 2  # half the face diagonal
+    _, z = grid(gas, True, False, 0.01, 0, inclination=45)
+    assert z[0] <= 3 - half and z[-1] >= 3 + half
+    edges = (np.array([-0.5, 0.5]), np.linspace(3 - half, 3 + half, 5))
+    image = render(gas, [8], True, edges, 0, inclination=45)
+    assert_allclose(image[:, 0], [1, 3, 3, 1])  # areas under the two linear ramps
+
+
+def test_trapezoid():
+    """Widths 0.8 and 0.6 kpc give a 0.2 kpc plateau, with no renormalization."""
+    gas = {"gas_x": [0], "gas_z": [0], "size": [1000]}
+    angle = np.rad2deg(np.arctan2(3, 4))  # 3–4–5 triangle
+    edges = (np.array([-0.5, 0.5]), np.array([-0.7, -0.1, 0.1]))
+    image = render(gas, [8], True, edges, 0, inclination=angle)
+    assert_allclose(image[:, 0], [3, 2])  # rising wing and plateau only
+
+
+@pytest.mark.parametrize("angle", [-1, 91, np.nan])
+def test_inclination(angle):
+    """Reject invalid viewing angles on either entry point."""
+    star = {"star_x": [1], "star_z": [2]}
+    with pytest.raises(ValueError, match="Inclination"):
+        grid(star, False, True, 1, 0, inclination=angle)
+    with pytest.raises(ValueError, match="Inclination"):
+        render(star, [1], False, (np.arange(4), np.arange(4)), 0, inclination=angle)
 
 
 def test_shared_grid():

@@ -9,11 +9,10 @@ from postprocess.quokka import load
 pytest.importorskip("yt", minversion="4.4.4")
 
 
-def plot(path, eos="multigamma", refine=False):
-    """Write one 2³ box, optionally refining the first cell with a second box."""
+def plot(path, eos="multigamma", refine=False, momentum="yz"):
+    """Write a 2³ grid with selected momenta and optional single-cell refinement."""
     fields = {
         "gasDensity": 5.021319e-24,
-        "y-GasMomentum": 5.021319e-18,
         "gasInternalEnergy": 8.283894e-12,
         "scalar_0": 3.347546e-24,
         "scalar_1": 1.6728620616289998e-24,
@@ -22,6 +21,10 @@ def plot(path, eos="multigamma", refine=False):
         "radEnergy-Group1": 0,
         "radEnergy-Group2": 0,
     }
+    if "y" in momentum:
+        fields["y-GasMomentum"] = 5.021319e-18  # +10 km/s
+    if "z" in momentum:
+        fields["z-GasMomentum"] = -2.5106595e-18  # -5 km/s
     (path / "metadata.yaml").write_text(
         "units: {unit_length: 1, unit_mass: 1, unit_time: 1, unit_temperature: 1}\n"
         f"eos: {{backend: {eos}}}\n"
@@ -56,9 +59,19 @@ def test_gas(tmp_path):
     data = load(tmp_path, "dtype3d")
     assert len(data["nhi"]) == 15  # 7 coarse + 8 fine cells
     np.testing.assert_allclose(np.sum(data["size"] ** 3), 8)  # pc³, no overlap
-    for name, expected in {"nhi": 2, "nhii": 1, "ne": 1, "vy": 10, "temp": 1e4}.items():
+    for name, expected in {"nhi": 2, "nhii": 1, "ne": 1, "vy": 10, "vz": -5, "temp": 1e4}.items():
         np.testing.assert_allclose(data[name], expected, rtol=1e-6)
     np.testing.assert_allclose(np.unique(data["gas_x"]), [0.00025, 0.0005, 0.00075, 0.0015])
+
+
+@pytest.mark.parametrize("momentum", ["y", "z", ""])
+def test_missing_momentum(tmp_path, momentum):
+    """Read each velocity independently without assuming missing values are zero."""
+    plot(tmp_path, momentum=momentum)
+    data = load(tmp_path, "dtype3d")
+    assert {"vy", "vz"}.intersection(data) == {f"v{a}" for a in momentum}
+    for axis in momentum:
+        np.testing.assert_allclose(data[f"v{axis}"], 10 if axis == "y" else -5)
 
 
 def test_stars(tmp_path):

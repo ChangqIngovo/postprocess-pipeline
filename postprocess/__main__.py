@@ -1,4 +1,4 @@
-"""Select supported bands and make an edge-on observation."""
+"""Select supported bands and observe a disc at one or more inclinations."""
 
 import argparse
 import json
@@ -33,9 +33,11 @@ def parse(argv):
     obs = cmds.add_parser("observe", help="write FITS maps and integrated spectra")
     for cmd in (check, obs):
         cmd.add_argument("file", type=Path)
+        cmd.add_argument("--inclination", "-i", type=float, nargs="+", default=[90.0],
+                         metavar="DEG", help="inclinations in degrees, 0 face-on to 90 edge-on (default)")
         cmd.add_argument("--profile", choices=["npz", "disk", "dtype3d"], default="npz")
         cmd.add_argument("--stellar-z", type=float, help="assumed stellar metal mass fraction if absent")
-        cmd.add_argument("--dust", action="store_true", help="use per-source A_V for H-alpha and starlight")
+        cmd.add_argument("--dust", action="store_true", help="use foreground extinction for H-alpha and starlight")
         cmd.add_argument("--ssp", type=Path, default=CACHE)
     obs.add_argument("--bands", nargs="+", help="hi ha visible nir g r i J H Ks, all or auto")
     obs.add_argument("--out", type=Path, default=Path("out"))
@@ -73,20 +75,26 @@ def line(data, band, args):
     return weights, centers, spectrum, None
 
 
-def observe(data, bands, args, folder):
+def observe(snapshot, bands, args, folder):
     """Compute all selected products on a single spatial grid and record their units."""
     import numpy as np
-    from . import image, lines, output, stars
+    from . import image, lines, output, stars, view
 
     gas = any(b in ("hi", "ha") for b in bands)
     filters = [b for b in bands if b in stars.FILTERS]
     if filters and not args.ssp.is_file():
         raise ValueError("missing stellar templates. Run 'python -m postprocess prepare' or set --ssp")
+    angle = args.inclination
+    data = view.project(snapshot, angle, gas, bool(filters))
+    if args.dust and "av_per_pc" in snapshot and ("ha" in bands or filters):
+        from . import extinction
+
+        data.update(extinction.columns(snapshot, angle, "ha" in bands, bool(filters)))
     fwhm = np.deg2rad(args.beam / 3600) * args.distance * 1000  # small-angle FWHM in kpc
     pixel = None if args.pixel_pc is None else args.pixel_pc / 1000  # pc to kpc
     if pixel is not None and 0 < fwhm < 2 * pixel:
         raise ValueError("beam is undersampled. Reduce --pixel-pc to at most half the FWHM")
-    edges = image.grid(data, gas, bool(filters), pixel, fwhm)
+    edges = image.grid(data, gas, bool(filters), pixel, fwhm, angle)
     continuum = {}
     if filters:
         grid = stars.load(args.ssp)
@@ -98,7 +106,7 @@ def observe(data, bands, args, folder):
     for band in bands:
         is_line = band in ("hi", "ha")
         weights, axis, flux, response = line(data, band, args) if is_line else continuum[band]
-        pixels = image.render(data, weights, is_line, edges, fwhm)
+        pixels = image.render(data, weights, is_line, edges, fwhm, angle)
         if not np.isfinite(flux).all() or not np.isfinite(pixels).all():
             raise ValueError(f"non-finite prediction for {band}. Check units")
         if not np.isclose(pixels.sum(), weights.sum(), rtol=1e-7, atol=0):
@@ -106,7 +114,7 @@ def observe(data, bands, args, folder):
         meta["bands"][band] = output.write(folder / f"{band}.fits", band, pixels, edges,
                                             axis, flux, response, args)
     (folder / "summary.json").write_text(json.dumps(meta, indent=2, default=str) + "\n")
-    output.preview(folder, bands)
+    output.preview(folder, bands, angle)
 
 
 def run(args):
@@ -135,16 +143,22 @@ def run(args):
         print("DiskGalaxy includes stars formed during the run only.")
     if args.stellar_z is not None:
         print(f"Assuming a uniform stellar metal mass fraction of {args.stellar_z:g}")
-    status = inputs.assess(data, args.dust)
-    for group, reason in status.items():
-        print(f"{group:8s}  {' '.join(inputs.GROUPS[group]):9s}  {reason or 'fields ready'}")
+    angles = list(dict.fromkeys(args.inclination))
+    common = dict.fromkeys(inputs.GROUPS, "")
+    for angle in angles:
+        status = inputs.assess(data, args.dust, angle)
+        print(f"Inclination {angle:g} deg")
+        for group, reason in status.items():
+            print(f"{group:8s}  {' '.join(inputs.GROUPS[group]):9s}  {reason or 'fields ready'}")
+            if reason and not common[group]:
+                common[group] = f"{angle:g} deg, {reason}"
     if args.action == "check":
-        if not args.ssp.is_file() and not status["visible"]:
+        if not args.ssp.is_file() and not common["visible"]:
             print("Stellar templates absent. Run 'python -m postprocess prepare' before observing stars.")
-        if all(status.values()):
-            raise ValueError("no supported bands for this input")
+        if all(common.values()):
+            raise ValueError("no supported bands common to these views")
         return
-    bands = inputs.choose(args.bands, status)
+    bands = inputs.choose(args.bands, common)
     for key in ("distance", "dv", "pixel_pc", "beam", "sigma"):
         value = getattr(args, key)
         if value is not None and (not math.isfinite(value) or value < 0 or
@@ -158,10 +172,16 @@ def run(args):
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=args.out.parent) as tmp:
         folder = Path(tmp) / "products"
-        folder.mkdir()
-        observe(data, bands, args, folder)
+        for angle in angles:
+            label = f"i{angle:g}" if angle.is_integer() else f"i{angle}"
+            target = folder if len(angles) == 1 else folder / label
+            target.mkdir(parents=True)
+            settings = argparse.Namespace(**vars(args))
+            settings.inclination = angle
+            settings.out = args.out / target.relative_to(folder)
+            observe(data, bands, settings, target)
         folder.rename(args.out)
-    print(f"Saved {len(bands)} images and spectra to {args.out}")
+    print(f"Saved {len(bands)} bands at {len(angles)} inclination(s) to {args.out}")
 
 
 def main(argv=None):

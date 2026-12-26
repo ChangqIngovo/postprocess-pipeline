@@ -2,6 +2,7 @@
   "settings": {
     "action": "observe",
     "file": "examples/disc.npz",
+    "inclination": 90.0,
     "profile": "npz",
     "stellar_z": null,
     "dust": true,
@@ -18,42 +19,42 @@
   },
   "bands": {
     "hi": {
-      "flux": 212.22410869173325,
+      "flux": 212.22410869173348,
       "unit": "Jy km s-1",
       "samples": 130
     },
     "ha": {
-      "flux": 4.0137210330817203e-13,
+      "flux": 4.0137210240777265e-13,
       "unit": "erg s-1 cm-2",
       "samples": 130
     },
     "g": {
-      "flux": 0.11190477599365545,
+      "flux": 0.12424115966639769,
       "unit": "Jy",
       "samples": 2003
     },
     "r": {
-      "flux": 0.21371109438625246,
+      "flux": 0.23385118735303279,
       "unit": "Jy",
       "samples": 1663
     },
     "i": {
-      "flux": 0.3257477086352958,
+      "flux": 0.35120141724524767,
       "unit": "Jy",
       "samples": 1783
     },
     "J": {
-      "flux": 0.8860657981434423,
+      "flux": 0.9092556150792208,
       "unit": "Jy",
       "samples": 185
     },
     "H": {
-      "flux": 1.4138929838138776,
+      "flux": 1.4263697851329218,
       "unit": "Jy",
       "samples": 109
     },
     "Ks": {
-      "flux": 1.4076543946018403,
+      "flux": 1.409151342097047,
       "unit": "Jy",
       "samples": 111
     }
