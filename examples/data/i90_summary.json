@@ -14,7 +14,7 @@
       "hi",
       "ha"
     ],
-    "ncores": 32,
+    "ncores": 4,
     "out": "examples/data",
     "distance": 10,
     "pixel_pc": 100.0,
@@ -23,7 +23,7 @@
     "sigma": 5.0,
     "target": "Milky Way (mock)",
     "model": "milky-way-v1",
-    "workers": 8,
+    "workers": 1,
     "map_pixel_pc": 100.00000000000142,
     "beam_pc": 242.40684055476802,
     "cell_min_pc": 100.0,
@@ -47,7 +47,7 @@
       }
     },
     "ha": {
-      "flux": 6.549324292875495e-13,
+      "flux": 6.550892912888084e-13,
       "unit": "erg s-1 cm-2",
       "samples": 138,
       "cube": {
@@ -62,32 +62,32 @@
       }
     },
     "g": {
-      "flux": 0.30078828645473765,
+      "flux": 0.30076478254237193,
       "unit": "Jy",
       "samples": 2003
     },
     "r": {
-      "flux": 0.5417812425771213,
+      "flux": 0.5417436998122335,
       "unit": "Jy",
       "samples": 1663
     },
     "i": {
-      "flux": 0.7625176391797149,
+      "flux": 0.7624695262034011,
       "unit": "Jy",
       "samples": 1783
     },
     "J": {
-      "flux": 1.526622594595266,
+      "flux": 1.5265469271096588,
       "unit": "Jy",
       "samples": 185
     },
     "H": {
-      "flux": 2.1604865946620135,
+      "flux": 2.1603901913208334,
       "unit": "Jy",
       "samples": 109
     },
     "Ks": {
-      "flux": 2.035038345674393,
+      "flux": 2.0349563075268513,
       "unit": "Jy",
       "samples": 111
     },
