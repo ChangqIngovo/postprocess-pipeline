@@ -64,6 +64,30 @@ def test_gas(tmp_path):
     np.testing.assert_allclose(np.unique(data["gas_x"]), [0.00025, 0.0005, 0.00075, 0.0015])
 
 
+def test_line_cubes(tmp_path, monkeypatch):
+    """Follow two AMR levels through the reader and recover both projected velocities."""
+    from astropy.io import fits
+    from postprocess import plots
+    from postprocess.__main__ import main
+
+    plot(tmp_path, refine=True)
+    monkeypatch.setattr(plots, "plot", lambda folder: None)
+    out = tmp_path / "obs"
+    assert main(["observe", str(tmp_path), "--profile", "dtype3d", "--bands", "hi", "ha",
+                 "--cube", "-i", "0", "90", "--pixel-pc", "0.5", "--out", str(out)]) == 0
+    for folder, speed in (("i0", -5), ("i90", 10)):
+        for band in ("hi", "ha"):
+            with fits.open(out / folder / f"{band}_cube.fits") as f:
+                assert f[0].header["PROFILE"] == "dtype3d"
+                np.testing.assert_allclose(f["MOMENT1"].data, speed, atol=1e-5)
+                # The 2 pc square covers four pixel widths. The outer pixels may be partial.
+                m0 = f["MOMENT0"].data
+                edges = (np.arange(len(m0) + 1) - len(m0) / 2) * 0.5  # pc from centre
+                width = np.diff(np.clip(edges, -1, 1))  # intersection with the gas square
+                area = np.outer(width, width)
+                np.testing.assert_allclose(m0 / m0.sum(), area / 4, rtol=1e-6)
+
+
 @pytest.mark.parametrize("momentum", ["y", "z", ""])
 def test_missing_momentum(tmp_path, momentum):
     """Read each velocity independently without assuming missing values are zero."""

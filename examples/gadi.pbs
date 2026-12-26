@@ -23,6 +23,17 @@ case "${SAMPLE:-patch}" in
            camera=(--beam "${BEAM:-8}") ;;
     *) echo "WARNING: SAMPLE must be patch or disc" >&2; exit 2 ;;
 esac
-time "$py" -m postprocess observe "$input" --ncores "${PBS_NCPUS:-32}" \
-    --inclination "${angles[@]}" --bands all --dust "${camera[@]}" --sigma 5 \
+# Colon-separated lists keep qsub -v commas available for other variables.
+IFS=: read -ra bands <<< "${BANDS:-all}"
+cubes=()
+if [[ "${CUBE:-}" != off ]]; then
+    # Limit default disk use to the two lines. A custom band list gets its own cubes.
+    if [[ -z "${BANDS:-}" ]]; then
+        CUBE=${CUBE:-hi:ha}
+    fi
+    IFS=: read -ra selected <<< "${CUBE:-all}"
+    cubes=(--cube "${selected[@]}")
+fi
+time "$py" -u -m postprocess observe "$input" --ncores "${PBS_NCPUS:-32}" \
+    --inclination "${angles[@]}" --bands "${bands[@]}" "${cubes[@]}" --dust "${camera[@]}" --sigma 5 \
     --out "out-$PBS_JOBID"

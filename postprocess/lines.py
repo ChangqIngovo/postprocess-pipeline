@@ -48,14 +48,8 @@ def flux(data, band, distance):
     return luminosity / area  # Bromm & Yoshida arXiv:1102.4638, Eq. 5 integrated over ν
 
 
-def profile(data, weights, edges, sigma_inst=0.0, ncores=1):
-    """Average the summed profile in each velocity channel, per km/s.
-
-    Velocities, channel edges and instrumental Gaussian sigma are in km/s.
-    Flux outside the chosen window is lost. We omit Hα fine structure.
-    """
-    from scipy.special import ndtr
-
+def kinematics(data, weights, edges, sigma_inst):
+    """Validate the line and return shared inputs for spectra and PPV cubes."""
     edges = np.asarray(edges, dtype=float)
     if edges.ndim != 1 or edges.size < 2 or not np.isfinite(edges).all():
         raise ValueError("Supply at least two finite velocity edges.")
@@ -73,18 +67,37 @@ def profile(data, weights, edges, sigma_inst=0.0, ncores=1):
 
     thermal = np.sqrt(KB * temp / MH) / 1e5  # km/s, Ma et al. arXiv:2601.22656, §3.3
     sigma = np.hypot(thermal, sigma_inst)  # Ma et al. arXiv:2601.22656, §3.4
+    return weights, velocity, sigma, edges
+
+
+def channels(weights, velocity, sigma, edges):
+    """Integrate each cell's flux over the edges of a velocity block."""
+    from scipy.special import ndtr
+
+    z = edges - velocity[:, None]  # velocity relative to the emitting gas, km/s
+    z /= sigma[:, None]  # offset in Gaussian σ
+    ndtr(z, out=z)  # normal CDF at each channel edge
+    fraction = np.diff(z, axis=1)  # Cappellari arXiv:1607.08538, Eq. 28
+    fraction *= weights[:, None]  # integrated flux in each channel
+    return fraction
+
+
+def profile(data, weights, edges, sigma_inst=0.0, ncores=1):
+    """Average the summed profile in each velocity channel, per km/s.
+
+    Velocities, channel edges and instrumental Gaussian sigma are in km/s.
+    Flux outside the chosen window is lost. We omit Hα fine structure.
+    """
+    weights, velocity, sigma, edges = kinematics(data, weights, edges, sigma_inst)
     step = max(1, 250_000 // edges.size)  # two ~2 MB cell-by-channel arrays per worker
 
     def integrate(start):
         """Integrate one batch without writing to the shared spectrum."""
         cells = slice(start, start + step)
-        z = edges - velocity[cells, None]  # velocity relative to the emitting gas, km/s
-        z /= sigma[cells, None]  # offset in Gaussian σ
-        ndtr(z, out=z)  # normal CDF at each channel edge
-        fraction = np.diff(z, axis=1)  # Cappellari arXiv:1607.08538, Eq. 28
-        fraction *= weights[cells, None]  # integrated flux in each channel
+        fraction = channels(weights[cells], velocity[cells], sigma[cells], edges)
         return fraction.sum(axis=0)  # sum over cells
 
+    width = np.diff(edges)  # km/s, including unequal channels
     total = np.zeros_like(width)
     for part in map_batches(integrate, range(0, weights.size, step), ncores):
         total += part  # fixed summation order for all core counts

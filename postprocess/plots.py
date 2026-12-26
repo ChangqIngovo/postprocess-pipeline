@@ -10,7 +10,7 @@ from matplotlib import rc_context
 from matplotlib.figure import Figure
 from matplotlib.ticker import AutoMinorLocator, MaxNLocator
 
-from . import maps
+from . import cubeplot, maps
 from .photometry import write_colours
 
 STYLE = {"font.family": "STIXGeneral", "mathtext.fontset": "stix", "font.size": 10,
@@ -170,6 +170,7 @@ def plot(folder):
             totals = write_colours(v.folder, v.bands)
             rows.append({"inclination_deg": v.angle, **totals})
             preview(v)
+            cubeplot.plot(v)
         if not optical:
             print("No common SDSS bands. Use --bands visible or --bands all to generate g, r and i.")
         if colours:

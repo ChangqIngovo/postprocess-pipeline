@@ -2,9 +2,11 @@
 
 How does the same rotating disc appear in H I, Hα and starlight?
 This Python pipeline projects gas cells and stellar populations along the same
-line of sight at each requested inclination. Each band yields **one FITS image and one integrated spectrum**.
+line of sight at each requested inclination. Each band yields a FITS image
+and an integrated spectrum. Add `--cube` to keep **a spectrum at every pixel**.
 
 [1 pc example (PDF)](examples/qed1pc.pdf) ·
+[Velocity maps and pixel spectra (PDF)](examples/cubes/moments.pdf) ·
 [Input files](examples/qed1pc) ·
 [Whole spiral (PDF)](examples/inclinations.pdf) ·
 [Physical model](MODEL.md)
@@ -69,6 +71,71 @@ python -m postprocess demo patch.npz
 python -m postprocess demo split-patch --parts 4
 python -m postprocess demo exact.npz --cell-pc 1
 ```
+
+## Spectral cubes
+
+Use `--bands` for the observations and `--cube` for the bands that need
+spatially resolved spectra. With no names after `--cube`, every selected
+band gets a cube. Omit the flag for the original images and integrated
+spectra alone. The first command reproduces the gas example without BC03.
+The second needs the stellar templates and saves cubes only for H I, Hα and g.
+
+~~~bash
+python -m postprocess observe examples/qed1pc --bands hi ha --cube \
+    --pixel-pc 0.96 --beam 0.05 --sigma 5 --dust --out out-lines-3d
+python -m postprocess observe examples/qed1pc --bands all --cube hi ha g \
+    --pixel-pc 0.96 --beam 0.05 --sigma 5 --dust -i 0 45 75 90 --out out-mixed
+~~~
+
+Each `<band>_cube.fits` holds a float32 primary array indexed in Python
+as `[channel, sky height, x]`. Spatial coordinates are projected kpc.
+`SPECTRUM` contains the channel coordinates and the full-aperture flux
+density. Summing the cube over both spatial axes reproduces its `FLUX` column.
+
+| Cube | Spectral coordinate | Value per spatial pixel |
+|---|---|---|
+| [hi_cube.fits](examples/cubes/hi_cube.fits) | `VELOCITY` in km/s | Jy |
+| [ha_cube.fits](examples/cubes/ha_cube.fits) | `VELOCITY` in km/s | erg/s/cm² per km/s |
+| `g`, `r`, `i`, `J`, `H`, `Ks` | `WAVELENGTH` in Å | Stellar flux density in erg/s/cm²/Å before filter weighting |
+
+Each line file also contains `MOMENT0` (integrated line flux per pixel),
+`MOMENT1` (mean receding velocity) and `MOMENT2` (observed velocity
+dispersion). The last two are in km/s and are NaN where the line flux is
+zero. The figure marks two sightlines on each map and plots their spectra.
+
+![H I and Hα velocity moments and individual pixel spectra at 90 degrees](examples/cubes/moments.png)
+
+Extract the spectrum of the brightest H I pixel and a 5 × 5 aperture in the
+included edge-on example. This cube has 44 channels of width 5 km/s and
+204 × 108 spatial pixels of width 0.96 pc.
+
+~~~python
+import numpy as np
+from astropy.io import fits
+
+with fits.open("examples/cubes/hi_cube.fits", memmap=True) as f:
+    cube = f[0].data
+    v = f["SPECTRUM"].data["VELOCITY"].copy()  # km/s
+    y, x = np.unravel_index(f["MOMENT0"].data.argmax(), cube.shape[1:])
+    pixel = cube[:, y, x].copy()  # Jy
+    aperture = cube[:, y-2:y+3, x-2:x+3].sum(axis=(1, 2), dtype=float)  # Jy
+    channel = cube[np.argmin(abs(v - 7.5))].copy()  # map at +7.5 km/s
+    print(y, x, pixel.sum(dtype=float) * f[0].header["DV"])  # Jy km/s
+~~~
+
+For starlight, each band retains the BC03 samples and filter knots across
+its own wavelength range. Read `SPECTRUM.WAVELENGTH` directly or pass
+`fobj=f` to `astropy.wcs.WCS(f[0].header, fobj=f)` for the irregular
+`WAVE-TAB` axis. The filter transmission is in `SPECTRUM.RESPONSE`.
+Stellar velocities and nebular lines are excluded from these continua.
+Use the separate Hα cube for ionised gas kinematics.
+
+The pipeline writes spectral blocks in order. Allow about
+`4 × channels × height × width` bytes per cube plus FITS extensions.
+`summary.json` records each file's shape, units and size. Run `observe`
+on the snapshot to add cubes to a new output folder. The `plot` command
+can redraw velocity maps from saved cubes but cannot infer a local spectrum
+from a previously integrated observation.
 
 ## Parallel execution
 
@@ -157,6 +224,7 @@ observation with the missing bands.
 | Product | Contents |
 |---|---|
 | `preview.png`, `preview.pdf` | All measured maps and full-aperture spectra for one inclination, with physical units |
+| `moments.png`, `moments.pdf` | Surface brightness, velocity, dispersion and pixel spectra for available gas cubes |
 | `inclinations.png`, `inclinations.pdf` | Shared bands for multiple views, with overlaid gas profiles when present |
 | `optical.png`, `optical.pdf` | Available optical maps, three-band RGB if possible, and the available colours |
 | `g-r.fits`, `r-i.fits` | Per-view colour images with `BUNIT=mag`, `MAGSYS=AB` and the integrated colour in `COLINT` when defined |
@@ -233,9 +301,9 @@ already lie in the x–y plane. The observer is on the negative y axis at 90° a
 
 ~~~bash
 python -m postprocess check /path/to/plt00010 --profile dtype3d
-python -m postprocess observe /path/to/plt00010 --profile dtype3d --bands hi ha --out out-front
+python -m postprocess observe /path/to/plt00010 --profile dtype3d --bands hi ha --cube --out out-front
 python -m postprocess check /path/to/plt00100 --profile disk --stellar-z 0.02
-python -m postprocess observe /path/to/plt00100 --profile disk --stellar-z 0.02 --bands g Ks --out out-stars
+python -m postprocess observe /path/to/plt00100 --profile disk --stellar-z 0.02 --bands g Ks --cube --out out-stars
 ~~~
 
 | Profile | Scope |
@@ -306,6 +374,20 @@ qsub -P PROJECT -l storage=gdata/PROJECT -v INCLINATION=0:45:75:90 examples/gadi
 The PBS script requests 32 CPUs and 32 GB on one node, sets BLAS and
 OpenMP to one thread per worker, and passes `PBS_NCPUS` to `--ncores`.
 The default input is the 1 pc patch and the default angle is 90°.
+By default PBS makes all eight images and spectra and both gas cubes.
+Set `BANDS=hi:ha` to skip BC03 entirely. An explicit `BANDS` list gets cubes
+for every listed band unless `CUBE` selects a subset. Use colon-separated
+lists, `CUBE=off` for no cubes or `CUBE=all` for all observed bands.
+For four angles (0°, 45°, 75°, 90°), the synthetic patch produces about
+37 MB of gas cubes or 1.95 GB of cubes across all eight bands.
+
+~~~bash
+# Gas only, no stellar cache required
+qsub -P PROJECT -l storage=gdata/PROJECT -v BANDS=hi:ha,INCLINATION=0:45:75:90 examples/gadi.pbs
+# All eight cubes per view, after preparing BC03
+qsub -P PROJECT -l storage=gdata/PROJECT -v CUBE=all,INCLINATION=0:45:75:90 examples/gadi.pbs
+~~~
+
 Output goes to `out-JOBID` in the submission directory. The log reports
 elapsed wall time. Use `BEAM=0` for the native projection, or `SAMPLE=disc`
 to run the previous whole-disc example with its original 8 arcsec beam.

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "postprocess-pipeline"
-version = "0.4.0"
-description = "Images and spectra of simulated discs at arbitrary inclinations"
+version = "0.5.0"
+description = "Images, spectra and spectral cubes of simulated discs at arbitrary inclinations"
 requires-python = ">=3.10"
 dependencies = [
     "numpy>=1.24", "scipy>=1.10", "astropy>=5.3", "matplotlib>=3.7",

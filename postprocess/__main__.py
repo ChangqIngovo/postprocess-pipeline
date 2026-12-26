@@ -36,7 +36,7 @@ def parse(argv):
     plot = cmds.add_parser("plot", help="rebuild figures and optical colours from saved FITS")
     plot.add_argument("folder", type=Path)
     check = cmds.add_parser("check", help="list bands allowed by the input fields")
-    obs = cmds.add_parser("observe", help="write FITS maps and integrated spectra")
+    obs = cmds.add_parser("observe", help="write FITS maps, integrated spectra and optional cubes")
     for cmd in (check, obs):
         cmd.add_argument("file", type=Path)
         cmd.add_argument("--inclination", "-i", type=float, nargs="+", default=[90.0],
@@ -46,6 +46,8 @@ def parse(argv):
         cmd.add_argument("--dust", action="store_true", help="use foreground extinction for H-alpha and starlight")
         cmd.add_argument("--ssp", type=Path, default=CACHE)
     obs.add_argument("--bands", nargs="+", help="hi ha visible nir g r i J H Ks, all or auto")
+    obs.add_argument("--cube", nargs="*", metavar="BAND",
+                     help="also write spectral cubes for named bands or, with no names, all observed bands")
     obs.add_argument("--ncores", type=int, default=1, help="total CPU worker budget, 1 to 32")
     obs.add_argument("--out", type=Path, default=Path("out"))
     obs.add_argument("--distance", type=float, default=10, help="Mpc")
@@ -79,7 +81,7 @@ def line(data, band, args):
     edges = np.arange(-n, n + 1) * args.dv  # uniform bins about systemic velocity zero
     centers = (edges[1:] + edges[:-1]) / 2  # velocity samples in km/s
     spectrum = lines.profile(gas, weights[active], edges, args.sigma, args.workers)
-    return weights, centers, spectrum, None
+    return weights, centers, spectrum, edges
 
 
 def observe(snapshot, bands, args, folder, grid):
@@ -114,14 +116,29 @@ def observe(snapshot, bands, args, folder, grid):
         meta["ha_excluded_cells"] = int(excluded.sum())  # report the model's temperature cut
     for band in bands:
         is_line = band in ("hi", "ha")
-        weights, axis, flux, response = line(data, band, args) if is_line else continuum[band]
+        if is_line:
+            weights, axis, flux, velocity_edges = line(data, band, args)
+            response = None
+        else:
+            weights, axis, flux, response = continuum[band]
         pixels = image.render(data, weights, is_line, edges, fwhm, angle, args.workers)
         if not np.isfinite(flux).all() or not np.isfinite(pixels).all():
             raise ValueError(f"non-finite prediction for {band}. Check units")
         if not np.isclose(pixels.sum(), weights.sum(), rtol=1e-7, atol=0):
             raise ValueError(f"lost flux in {band}. Check the pixel scale")
-        meta["bands"][band] = output.write(folder / f"{band}.fits", band, pixels, edges,
-                                            axis, flux, response, args)
+        path = folder / f"{band}.fits"
+        product = output.write(path, band, pixels, edges, axis, flux, response, args)
+        meta["bands"][band] = product
+        if band in args.cube:
+            from . import cube, ppv
+
+            if is_line:
+                blocks = ppv.blocks(data, weights, edges, velocity_edges, args.sigma, angle, args.workers)
+            else:
+                blocks = stars.blocks(data, band, grid, args.distance, args.dust, edges, args.workers)
+            sigma = image._sigma(fwhm) / (edges[0][1] - edges[0][0])  # spatial PSF in pixels
+            product["cube"] = cube.write(path, blocks, sigma)
+            print(f"{angle:g} deg    {band}_cube.fits    {product['cube']['shape']}", flush=True)
     (folder / "summary.json").write_text(json.dumps(meta, indent=2, default=str) + "\n")
 
 
@@ -177,6 +194,14 @@ def run(args):
             raise ValueError("no supported bands common to these views")
         return
     bands = inputs.choose(args.bands, common)
+    if args.cube is None:
+        args.cube = []
+    elif args.cube in ([], ["all"]):
+        args.cube = bands
+    else:
+        args.cube = inputs.choose(args.cube, common)
+        if not set(args.cube).issubset(bands):
+            raise ValueError("--cube must be a subset of the observed --bands")
     for key in ("distance", "dv", "pixel_pc", "beam", "sigma"):
         value = getattr(args, key)
         if value is not None and (not math.isfinite(value) or value < 0 or

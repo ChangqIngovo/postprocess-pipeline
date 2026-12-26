@@ -179,10 +179,54 @@ on a grid padded by five beam dispersions on each side.
 | --dv | 5 | Velocity channel width in km/s |
 | --sigma | 0 | Instrumental line dispersion in km/s |
 | --dust | off | Foreground extinction for Hα and starlight |
+| --cube | off in the CLI | Resolve spectra per pixel for all selected bands or a named subset |
 
-The products are noise-free. They contain the spatially integrated spectrum
-and the band-integrated image, with no per-pixel spectral cube. Maps store
-flux per pixel. The spatial PSF conserves total flux within the padded field.
+The products are noise-free. Maps store flux per pixel. The spatial PSF
+conserves total flux within the padded field.
+
+### Spatially resolved spectra
+
+For each gas cell $j$, [ppv.py](postprocess/ppv.py) combines its integrated
+line flux $F_j$ from Section 2 with the fraction $P_{pj}$ of its projected
+area weight in pixel $p$. Let $G_{jk}$ be the Gaussian probability between
+the two edges of velocity channel $k$, computed as in Section 2. For
+channel width $\Delta v$ we obtain
+
+$$
+C_{kp} = \left[B * \sum_j P_{pj}\, F_j\,G_{jk}/\Delta v\right]_p .
+$$
+
+Here $B$ acts on each sky plane as the normalised spatial PSF. We include
+the instrumental dispersion once, in $G_{jk}$. Emission from several
+velocities on the same sightline can produce a multi-peaked profile.
+Summing $C_{kp}$ over pixels gives the integrated spectrum in each channel.
+Summing over channels with weight $\Delta v$ gives the line map.
+
+[cube.py](postprocess/cube.py) measures the velocity moments of the
+beam-convolved cube using channel centres $v_k$, following [Ott et al.,
+arXiv:1208.3737, §4.3](https://arxiv.org/abs/1208.3737). For a single pixel,
+
+$$
+M_0 = \Delta v \sum_k C_k,\qquad
+M_1 = \frac{\sum_k C_k v_k}{\sum_k C_k},\qquad
+M_2 = \sqrt{\frac{\sum_k C_k(v_k-M_1)^2}{\sum_k C_k}} .
+$$
+
+We store the square root of the second central moment in km/s. This
+observed dispersion includes velocity structure within the beam, thermal
+and instrumental broadening, and the effects of channel sampling. Pixels
+with zero line flux have undefined velocity and dispersion. The figures
+mask pixels at or below $10^{-4}$ of the peak integrated flux for that line.
+The two marked spectra come from the brightest pixel in the columns at
+20 and 80 per cent of the cumulative flux along $X$.
+
+For starlight, [stars.py](postprocess/stars.py) evaluates the sum in
+Section 3 separately in each sky pixel, then the writer applies the same
+PSF at every wavelength. The cube retains the unfiltered $f_\lambda$ on
+the union of the template and filter samples within each band. We store
+these wavelengths with the FITS WAVE-TAB convention [Greisen et al.,
+astro-ph/0507293](https://arxiv.org/abs/astro-ph/0507293). Applying the
+photon-counting response along the wavelength axis recovers the image in Jy.
 
 ### Figure units and optical colours
 
@@ -240,8 +284,12 @@ the total particle number density to recover the kinetic temperature.
 
 [Tests](tests) include a single recombining cell, a flat 1 Jy reference
 spectrum, a coarse cell split into eight children and a synthetic AMReX
-plotfile with overlapping refinement levels. The final check reopens all
-eight FITS files, verifies checksums and compares the flux from each image
-with the independently integrated spectrum at a relative tolerance of 10⁻⁸.
+plotfile with overlapping refinement levels. We compare the total image
+flux with the independently integrated spectrum at a relative tolerance of
+10⁻⁸. [Cube tests](tests/test_cube.py) reopen the eight float32 cubes, verify
+checksums and spectral coordinates, and recover both the full spectra and
+the individual image pixels at a relative tolerance of 10⁻⁶ with an absolute
+floor of 10⁻¹² times the peak. The AMR test also checks the velocity sign
+and spatially resolved flux fractions in two orthogonal views.
 These comparisons test numerical consistency. The amplitudes of the imposed
 H II distribution and dust column remain assumptions of the example.
