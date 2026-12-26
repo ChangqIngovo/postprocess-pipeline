@@ -67,6 +67,7 @@ def test_gas(tmp_path):
 def test_line_cubes(tmp_path, monkeypatch):
     """Follow two AMR levels through the reader and recover both projected velocities."""
     from astropy.io import fits
+
     from postprocess import plots
     from postprocess.__main__ import main
 
@@ -105,10 +106,11 @@ def stellar_plot(path, stages=(3, 3, 1, 2, 0, 4, 3, 0, 1)):
     plot(path, "tabulated", time=30)
     stars = path / "StochasticStellarPop_particles"
     (stars / "Level_0").mkdir(parents=True)
-    names = ("mass vx vy vz birth_time death_time birth_x birth_y birth_z "
-             "death_x death_y death_z death_density mass_at_birth luminosity_0").split()
-    header = ["Version_Two_Dot_One_double", "3", str(len(names)), *names,
-              "1", "evolution_stage", "1", "9", "10", "0", "1", "0 9 0"]
+    names = ["mass", "vx", "vy", "vz", "birth_time", "death_time"]
+    names += [f"{event}_{a}" for event in ("birth", "death") for a in "xyz"]
+    names += ["death_density", "mass_at_birth", "luminosity_0"]
+    header = ["Version_Two_Dot_One_double", "3", str(len(names)), *names]
+    header += ["1", "evolution_stage", "1", "9", "10", "0", "1", "0 9 0"]
     (stars / "Header").write_text("\n".join(header) + "\n")
     ids = np.array([[i, 0, stage] for i, stage in enumerate(stages, 1)], dtype="<i4")
     fields = np.zeros((9, 3 + len(names)), dtype="<f8")
@@ -153,15 +155,18 @@ def test_incomplete_event(tmp_path):
 @pytest.mark.parametrize("mode", ["ensemble", "resolved"])
 def test_stellar_cube(tmp_path, monkeypatch, mode):
     """A mock Lλ = M spectrum counts each luminous mass exactly once."""
+    import hashlib
+
     from astropy.io import fits
+
     from postprocess import plots, stars
     from postprocess.__main__ import main
 
     stellar_plot(tmp_path)
     monkeypatch.setattr(plots, "plot", lambda folder: None)
-    grid = dict(age=[0, 50], Z=[0.01, 0.03], wave=[3400, 25000], sed=np.ones((2, 2, 2)))
+    grid = {"age": [0, 50], "Z": [0.01, 0.03], "wave": [3400, 25000], "sed": np.ones((2, 2, 2))}
     if mode == "resolved":
-        mass = np.array([0.08, 1., 9., 120.])
+        mass = np.array([0.08, 1.0, 9.0, 120.0])
         grid["mass"] = mass
         grid["sed"] = grid["sed"][:, :, None, :] * mass[:, None]
     ssp = tmp_path / "tracks.npz"
@@ -173,8 +178,9 @@ def test_stellar_cube(tmp_path, monkeypatch, mode):
     with fits.open(out / "g_cube.fits") as f:
         h = f[0].header
         assert h["STARMODE"] == mode and h["NEWSTARS"] and h["SSP"] == ssp.name
+        assert h["SSPSHA"] == hashlib.sha256(ssp.read_bytes()).hexdigest()
         count = 97 if mode == "resolved" else 162
-        expected = count * stars.LSUN / (4 * np.pi * (10 * u.Mpc.to(u.cm))**2)
+        expected = count * stars.LSUN / (4 * np.pi * (10 * u.Mpc.to(u.cm)) ** 2)
         np.testing.assert_allclose(f[0].data.sum(axis=(1, 2)), expected, rtol=1e-6, atol=0)
         assert np.count_nonzero(f[0].data[0]) == (5 if mode == "resolved" else 3)
 

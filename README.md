@@ -412,6 +412,7 @@ Supply increasing NPZ axes `Z` (mass fraction), `age` (Myr), `mass`
 `sed[Z, age, mass, wave]` in L☉/Å **per star**, including zero light
 after the end of a track. Sample turnoffs and the mass split finely.
 An optional scalar string `library` identifies the spectra in FITS.
+DiskGalaxy products record the library's SHA-256 in `SSPSHA`.
 An integrated BC03 SSP lacks the mass axis. See the
 [IMF and particle conventions](MODEL.md#diskgalaxy-particles).
 

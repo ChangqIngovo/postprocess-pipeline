@@ -62,14 +62,15 @@ def write(path, band, pixels, edges, axis, density, response, args, tau=None):
         h["DV"] = (args.dv, "Channel width in km/s")
         h["LSFSIG"] = (args.sigma, "Instrumental sigma in km/s")
     else:
-        h["SSP"] = args.library
+        h["SSP"] = args.library if args.library.isascii() else "see summary.json"
         if args.profile == "disk":
             h["STARMODE"] = args.stellar_mode
             h["NEWSTARS"] = (True, "Only stars formed during the run")
+            h["SSPSHA"] = args.ssp_sha256
         if args.stellar_mode == "resolved":
             h["IMF"] = "Chabrier 2005 system"
             h["IMFMIN"] = (0.08, "Minimum stellar mass in Msun")
-            h["IMFMAX"] = (120., "Maximum stellar mass in Msun")
+            h["IMFMAX"] = (120.0, "Maximum stellar mass in Msun")
             h["MINDIV"] = (args.individual_mass, "Single-star threshold in Msun")
     name, unit = ("VELOCITY", "km s-1") if line else ("WAVELENGTH", "Angstrom")
     columns = [fits.Column(name=name, unit=unit, format="D", array=axis),
@@ -84,7 +85,11 @@ def write(path, band, pixels, edges, axis, density, response, args, tau=None):
         peak.header["BUNIT"] = ("1", "Maximum optical depth before beam and LSF")
         hdus.append(peak)
         thin = args.hi_thin_flux
-        product.update(tau_max=float(tau.max()), saturated_pixels=int((tau >= 1).sum()),
-                       thin_flux=thin, flux_ratio=product["flux"] / thin if thin else None)
+        product.update(
+            tau_max=float(tau.max()),
+            saturated_pixels=int((tau >= 1).sum()),
+            thin_flux=thin,
+            flux_ratio=product["flux"] / thin if thin else None,
+        )
     hdus.writeto(path, checksum=True)
     return product

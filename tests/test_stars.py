@@ -90,24 +90,24 @@ def test_newborn(grid):
     assert_allclose(weights, [1, 1.5, 2], rtol=6e-5)  # linear in the first age interval
 
 
-@pytest.mark.parametrize("cut", [1., 8., 9., 12.])
+@pytest.mark.parametrize("cut", [1.0, 8.0, 9.0, 12.0])
 def test_split_imf(tmp_path, grid, cut):
     """For L = 1 + M the low-mass light per Msun is 1 + N / M."""
     from scipy.integrate import quad
 
     def imf(m):
-        lognormal = np.exp(-0.5 * (np.log10(min(m, 1) / 0.2) / 0.55)**2)
+        lognormal = np.exp(-0.5 * (np.log10(min(m, 1) / 0.2) / 0.55) ** 2)
         return lognormal / m if m < 1 else lognormal * m**-2.35
 
     number = quad(imf, 0.08, cut, points=[1])[0]
     formed = quad(lambda m: m * imf(m), 0.08, cut, points=[1])[0]
-    mass = np.array([0.08, 0.3, 1., 9., 20., 120.])
+    mass = np.array([0.08, 0.3, 1.0, 9.0, 20.0, 120.0])
     sed = grid["sed"][:, :, None, :] * (1 + mass[:, None])
     path = tmp_path / "iso.npz"
     np.savez(path, Z=grid["Z"], age=grid["age"], wave=grid["wave"], mass=mass, sed=sed)
     model = load(path, cut)
     assert_allclose(model["sed"][:, :, 0], grid["sed"] * (1 + number / formed), rtol=1e-10)
-    data = dict(age=[1, 1], star_Z=[1e-4, 1e-4], birth_mass=[50., 15.], is_single=[False, True])
+    data = {"age": [1, 1], "star_Z": [1e-4, 1e-4], "birth_mass": [50.0, 15.0], "is_single": [False, True]}
     for weights, *_ in continuum(data, ["g", "Ks"], model, 1).values():
         assert_allclose(weights, [50 * (1 + number / formed), 16], rtol=6e-5)
 
@@ -115,4 +115,4 @@ def test_split_imf(tmp_path, grid, cut):
 def test_resolved_needs_isochrones(tmp_path, grid):
     """A full-IMF SSP cannot supply a single star's spectrum."""
     with pytest.raises(ValueError, match="per-star"):
-        load(tmp_path / "ssp.npz", 9.)
+        load(tmp_path / "ssp.npz", 9.0)

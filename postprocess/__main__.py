@@ -44,13 +44,17 @@ def parse(argv):
                          metavar="DEG", help="inclinations in degrees, 0 face-on to 90 edge-on (default)")
         cmd.add_argument("--profile", choices=["npz", "disk", "dtype3d"], default="npz")
         cmd.add_argument("--stellar-z", type=float, help="assumed stellar metal mass fraction if absent")
-        cmd.add_argument("--stellar-mode", choices=["ensemble", "resolved"], default="ensemble",
-                         help="DiskGalaxy birth populations or individual stars and low-mass composites")
-        cmd.add_argument("--individual-mass", type=float, default=9., help="QUOKKA single-star threshold in Msun")
+        cmd.add_argument(
+            "--stellar-mode",
+            choices=["ensemble", "resolved"],
+            default="ensemble",
+            help="DiskGalaxy birth populations or individual stars and low-mass composites",
+        )
+        cmd.add_argument("--individual-mass", type=float, default=9.0, help="QUOKKA single-star threshold in Msun")
         cmd.add_argument("--hi-model", choices=["thin", "transfer"], help="H I mass tracer or 21 cm transfer")
         cmd.add_argument("--spin-temp", type=float, help="uniform H I spin temperature in K")
         cmd.add_argument("--hi-background", type=float, help="background brightness in K (default 2.725)")
-        cmd.add_argument("--hi-turbulence", type=float, default=0., help="H I turbulent dispersion in km/s")
+        cmd.add_argument("--hi-turbulence", type=float, default=0.0, help="H I turbulent dispersion in km/s")
         cmd.add_argument("--hi-rays", type=int, default=8, help="rays per finest cell in tilted H I views")
         cmd.add_argument("--dust", action="store_true", help="use foreground extinction for H-alpha and starlight")
         cmd.add_argument("--ssp", type=Path, default=CACHE)
@@ -97,6 +101,7 @@ def hi_options(args, data):
 def line(data, band, args):
     """Integrate the profile over channels spanning at least eight Gaussian widths."""
     import numpy as np
+
     from . import lines
 
     weights = lines.flux(data, band, args.distance)
@@ -119,6 +124,7 @@ def line(data, band, args):
 def observe(snapshot, bands, args, folder, grid):
     """Compute all selected products on a single spatial grid and record their units."""
     import numpy as np
+
     from . import image, lines, output, stars, view
 
     has_lines = any(b in ("hi", "ha") for b in bands)
@@ -245,7 +251,7 @@ def run(args):
             from . import stars
 
             grid = stars.load(args.ssp, args.individual_mass)
-            stars._sources(data, grid, 1., False)
+            stars._sources(data, grid, 1.0, False)
         elif not args.ssp.is_file() and not common["visible"]:
             print("Stellar templates absent. Run 'python -m postprocess prepare' before observing stars.")
         if all(common.values()):
@@ -275,14 +281,18 @@ def run(args):
     if args.dust and bands == ["hi"]:
         print("Dust has no effect on the H I line.")
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    from .plots import plot
     from . import stars
+    from .plots import plot
 
     grid = None
     if any(b in stars.FILTERS for b in bands):
         cut = args.individual_mass if args.stellar_mode == "resolved" else None
         grid = stars.load(args.ssp, cut)
         args.library = grid["library"]
+        if args.profile == "disk":
+            from .ssp import checksum
+
+            args.ssp_sha256 = checksum(args.ssp)
 
     views = min(len(angles), args.ncores, 4)  # bound simultaneous projected grids
     workers = args.ncores // views  # split a single budget across the active views

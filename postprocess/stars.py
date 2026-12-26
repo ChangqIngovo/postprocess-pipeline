@@ -36,7 +36,7 @@ def load(path, mass_cut=None):
         if not set(keys).issubset(src.files):
             raise ValueError("stellar grid requires " + ", ".join(keys))
         grid = {key: src[key] for key in keys}
-        library = src["library"].item() if "library" in src.files else Path(path).name
+        library = str(src["library"].item()) if "library" in src.files else Path(path).name
 
     for key, a in grid.items():
         if a.dtype.kind not in "iuf" or not np.isfinite(a).all():
@@ -64,23 +64,23 @@ def _split_imf(grid, cut):
         raise ValueError("isochrones must cover 0.08-120 Msun with a split in [1, 120)")
 
     # Integrate dN/dln M over each linear mass interpolation interval.
-    edges = np.unique(np.r_[0.08, 1., mass[(mass > 0.08) & (mass < cut)], cut])
+    edges = np.unique(np.r_[0.08, 1.0, mass[(mass > 0.08) & (mass < cut)], cut])
     lo, hi = np.log(edges[:-1, None]), np.log(edges[1:, None])
     nodes, weights = np.polynomial.legendre.leggauss(12)
     m = np.exp((lo + hi + (hi - lo) * nodes) / 2)
-    normal = np.exp(-0.5 * (np.log10(m / 0.2) / 0.55)**2)
-    join = np.exp(-0.5 * (np.log10(1 / 0.2) / 0.55)**2)
+    normal = np.exp(-0.5 * (np.log10(m / 0.2) / 0.55) ** 2)
+    join = np.exp(-0.5 * (np.log10(1 / 0.2) / 0.55) ** 2)
     counts = weights * (hi - lo) / 2 * np.where(m < 1, normal, join * m**-1.35)
     k = np.searchsorted(mass, m)
-    frac = (m - mass[k-1]) / (mass[k] - mass[k-1])
+    frac = (m - mass[k - 1]) / (mass[k] - mass[k - 1])
     w = np.zeros_like(mass)
-    np.add.at(w, k-1, counts * (1 - frac))
+    np.add.at(w, k - 1, counts * (1 - frac))
     np.add.at(w, k, counts * frac)
 
     # Row zero is per formed low-mass Msun. All other rows are per star.
     low = np.einsum("zamw,m->zaw", sed, w / (w @ mass))
     first = np.searchsorted(mass, cut, side="right") - 1
-    grid["mass"] = np.r_[0., mass[first:]]
+    grid["mass"] = np.r_[0.0, mass[first:]]
     grid["sed"] = np.concatenate([low[:, :, None, :], sed[:, :, first:]], axis=2)
     grid["mass_cut"] = cut
 
@@ -159,8 +159,8 @@ def _sources(data, grid, distance, dust):
         single = np.asarray(data["is_single"], dtype=bool)
         if np.any((mass[single] < grid["mass_cut"]) | (mass[single] > 120)):
             raise ValueError("individual star outside the adopted IMF mass range")
-        points = np.column_stack((points, np.where(single, mass, 0.)))
-        mass = np.where(single, 1., mass)
+        points = np.column_stack((points, np.where(single, mass, 0.0)))
+        mass = np.where(single, 1.0, mass)
     # These coordinates match the interpolation axes in _model().
     scale = mass * LSUN / (4 * np.pi * (distance * u.Mpc.to(u.cm)) ** 2)
     # Formed-mass weighting, Bruzual & Charlot arXiv:astro-ph/0309134, Eq. 1.
