@@ -5,6 +5,13 @@
     "inclination": 75.0,
     "profile": "npz",
     "stellar_z": null,
+    "stellar_mode": "ensemble",
+    "individual_mass": 9.0,
+    "hi_model": "thin",
+    "spin_temp": null,
+    "hi_background": null,
+    "hi_turbulence": 0.0,
+    "hi_rays": 8,
     "dust": true,
     "ssp": ".cache/bc03.npz",
     "bands": [
@@ -20,6 +27,7 @@
     "sigma": 5.0,
     "target": "Milky Way (mock)",
     "model": "milky-way-v1",
+    "library": "BC03 Padova94 Chabrier",
     "workers": 1,
     "map_pixel_pc": 99.99999999999787,
     "beam_pc": 242.40684055476802,
@@ -29,7 +37,7 @@
   },
   "bands": {
     "hi": {
-      "flux": 235.56876061442492,
+      "flux": 235.56876061442495,
       "unit": "Jy km s-1",
       "samples": 134
     },
