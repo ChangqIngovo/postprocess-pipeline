@@ -99,9 +99,9 @@ def test_ha_vacuum_scale(scene, tmp_path):
     w = WCS(header)
     # v=0 may be an edge, so use a continuous (zero-based) pixel coordinate.
     zero = header["CRPIX3"] - 1 - header["CRVAL3"] / header["CDELT3"]
-    k = zero + np.array([-5., 0., 5.])
+    k = zero + np.array([-5.0, 0.0, 5.0])
     w.wcs.sptr("WAVE-???", i=2)
-    wave = w.pixel_to_world_values(0., 0., k)[2]
+    wave = w.pixel_to_world_values(0.0, 0.0, k)[2]
     lam = (wave * u.Unit(w.wcs.cunit[2])).to_value(u.AA)
     assert_allclose(lam[1], 6564.614, atol=1e-8, rtol=0)
     v = 299792.458 * (lam**2 - 6564.614**2) / (lam**2 + 6564.614**2)

@@ -73,9 +73,10 @@ def _moments(maps, header):
     return result
 
 
-def _check(actual, reference, name):
+def _check(actual, reference, name, amplitude=0.0):
     """Allow float32 rounding in bright channels and negligible tails."""
-    tolerance = np.max(np.abs(reference)) * 1e-11  # absolute tolerance relative to peak
+    # Rounding scales with the absolute contributions when absorption cancels emission.
+    tolerance = np.max(np.abs(reference)) * 1e-11 + np.finfo(np.float32).eps * amplitude
     if not np.allclose(actual, reference, rtol=2e-6, atol=tolerance):
         raise ValueError(f"{name} disagrees with the integrated observation")
 
@@ -108,6 +109,9 @@ def write(path, blocks, sigma):
         raise ValueError(f"insufficient space for {target} ({needed:,} bytes before extensions)")
     maps = np.zeros((3, *pixels.shape)) if "DV" in h else None
     summed = np.empty(len(axis))
+    transfer = h.get("HIMODEL") == "transfer"
+    absolute_flux = np.empty_like(summed) if transfer else 0.0
+    absolute_map = np.zeros_like(pixels) if transfer else 0.0
     count = 0
     with _writing(target, angle, "streaming channels"), closing(fits.StreamingHDU(str(target), h)) as stream:
         for start, block in blocks:
@@ -121,6 +125,10 @@ def write(path, blocks, sigma):
             if not np.isfinite(planes).all():
                 raise ValueError(f"non-finite spectral pixels in {target.name}")
             summed[start:stop] = planes.sum(axis=(1, 2), dtype=float)  # full aperture
+            if transfer:
+                amplitude = np.abs(planes)
+                absolute_flux[start:stop] = amplitude.sum(axis=(1, 2), dtype=float)
+                absolute_map += amplitude.sum(axis=0, dtype=float) * h["DV"]
             if maps is not None:
                 _accumulate(maps, planes, axis[start:stop])
             stream.write(planes)
@@ -128,13 +136,13 @@ def write(path, blocks, sigma):
         if count != len(axis) or not stream.writecomplete:
             raise ValueError(f"incomplete cube in {target.name}")
 
-    _check(summed, spectrum.data["FLUX"], target.name)
+    _check(summed, spectrum.data["FLUX"], target.name, absolute_flux)
     extensions = [spectrum]
     if maps is None:
         extensions.append(_wavelengths(axis))
     else:
         moments = _moments(maps, spatial)
-        _check(moments[0].data, pixels, "Moment 0")
+        _check(moments[0].data, pixels, "Moment 0", absolute_map)
         extensions.extend(moments)
 
     # Adding an extension in update mode makes Astropy rewrite the entire cube.

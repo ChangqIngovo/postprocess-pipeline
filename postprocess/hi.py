@@ -49,7 +49,7 @@ def _height(position, side, pixels, widths, rays, tol):
     high = np.maximum.accumulate((position + radius)[order])
     gap = low[1:] > high[:-1]
     left, right = low[np.r_[True, gap]], high[np.r_[gap, True]]
-    offset = step * np.linspace(0, 1, 6)**3
+    offset = step * np.linspace(0, 1, 6) ** 3
     edges = np.sort(np.r_[edges, (left[:, None] + offset).ravel(), (right[:, None] - offset).ravel()])
     edges = edges[np.r_[True, np.diff(edges) > min(tol, 1e-4 * step)]]
     return edges, image._overlap(position, side, edges, widths)
@@ -70,15 +70,15 @@ def _response(edges, v, width, sigma):
         knots = np.linspace(edges[lo], edges[hi], (hi - lo) * n + 1)
         if 0 < sigma < dv / n:
             # Resolve sharp edges of the Gaussian-convolved top hat.
-            extra = edges[lo:hi + 1, None] + sigma * np.array([-8, -4, 4, 8])
+            extra = edges[lo : hi + 1, None] + sigma * np.array([-8, -4, 4, 8])
             knots = np.unique(np.r_[knots, extra[(extra > knots[0]) & (extra < knots[-1])]])
 
     # Eight-point Gauss-Lobatto includes the line centre at systemic velocity.
     p = np.polynomial.legendre.Legendre.basis(7)
-    x = np.r_[-1., p.deriv().roots().real, 1.]
+    x = np.r_[-1.0, p.deriv().roots().real, 1.0]
     delta = np.diff(knots)[:, None]
     velocity = (knots[:-1, None] + delta * (x + 1) / 2).ravel()
-    weight = (delta / (56 * p(x)**2 * dv)).ravel()
+    weight = (delta / (56 * p(x) ** 2 * dv)).ravel()
     if sigma:
         first = np.maximum(0, np.searchsorted(edges, velocity - 8 * sigma) - 1)
         stop = np.minimum(len(edges) - 1, np.searchsorted(edges, velocity + 8 * sigma))
@@ -120,7 +120,7 @@ def _transfer(paths, opacity, v, width, source, velocity, response):
         tau_max[rows] = np.maximum(tau_max[rows], total.max(axis=1))
         # Exclusive prefix sum, reset at the first (nearest) cell of each ray.
         front = np.empty_like(tau)
-        front[0] = 0.
+        front[0] = 0.0
         np.cumsum(tau[:-1], axis=0, out=front[1:])
         front -= np.repeat(front[start], np.diff(np.r_[start, len(cell)]), axis=0)
         emission = source[cell, None] * (-np.expm1(-tau)) * np.exp(-front)
@@ -135,8 +135,11 @@ def _project(snapshot, sky, edges, args, buffer, folder):
     if not active.any():
         active[:] = True
     v, temp, size, nhi = (sky[key][active].astype(float) for key in ("vy", "temp", "size", "nhi"))
-    spin = (np.full_like(temp, args.spin_temp) if args.spin_temp is not None
-            else sky[args.spin_source][active].astype(float))
+    spin = (
+        np.full_like(temp, args.spin_temp)
+        if args.spin_temp is not None
+        else sky[args.spin_source][active].astype(float)
+    )
     width = np.hypot(np.sqrt(lines.KB * temp / lines.MH) / 1e5, args.hi_turbulence)
     opacity = nhi * lines.PC / (COLUMN * spin * np.sqrt(2 * np.pi) * width)  # line centre per pc
     channels = lines.velocity_edges(v, np.hypot(width, args.sigma), args.dv)
@@ -164,11 +167,10 @@ def _project(snapshot, sky, edges, args, buffer, folder):
         j = index[sort]
         bounds, paths = _height(h[j], size[j], ph, widths, args.hi_rays, tol)
         dh = np.diff(bounds)
-        volume = size[j]**3 * columns.data[selection][sort]
+        volume = size[j] ** 3 * columns.data[selection][sort]
         # Cell volume inside the ray divided by the ray's cross section.
         paths.data *= np.repeat(volume / dx[i], np.diff(paths.indptr)) / dh[paths.indices]
-        ray, tb, peak = _transfer(paths, opacity[j], v[j], width[j], spin[j] - args.hi_background,
-                                  velocity, response)
+        ray, tb, peak = _transfer(paths, opacity[j], v[j], width[j], spin[j] - args.hi_background, velocity, response)
         area = dx[i] * dh[ray]
         fh = image._overlap(bounds[ray] + dh[ray] / 2, dh[ray], ph)
         flux = fh.T @ (tb * (scale * area[:, None]))
@@ -212,6 +214,6 @@ def observe(snapshot, sky, edges, fwhm, args, path):
         product = output.write(path, "hi", pixels, edges, axis, flux, None, args, tau)
         if planes is not None:
             step = max(1, 4_194_304 // pixels.size)
-            blocks = ((i, planes[i:i + step]) for i in range(0, len(axis), step))
+            blocks = ((i, planes[i : i + step]) for i in range(0, len(axis), step))
             product["cube"] = cube.write(path, blocks, sigma)
         return product

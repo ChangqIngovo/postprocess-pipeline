@@ -33,7 +33,7 @@ def panel(ax, letter, title):
 def line(ax, views, band):
     """Keep absolute line strengths visible even when a narrow face-on peak dominates."""
     peaks = []
-    low = 0.
+    low = 0.0
     for k, view in enumerate(views):
         table = fits.getdata(view.path(band), "SPECTRUM")
         ax.step(table["VELOCITY"], table["FLUX"], where="mid", lw=1.2, **style(k))
