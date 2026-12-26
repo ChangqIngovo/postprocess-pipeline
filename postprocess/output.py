@@ -7,8 +7,8 @@ from .view import direction
 
 def write(path, band, pixels, edges, axis, density, response, args):
     """Place the spatial map and its full-aperture spectrum in one FITS file."""
-    line = response is None
-    image_unit = {"hi": "Jy km s-1", "ha": "erg s-1 cm-2"}.get(band, "Jy")
+    line = band in ("hi", "ha")
+    image_unit = {"hi": "Jy km s-1", "ha": "erg s-1 cm-2", "xray": "erg s-1 cm-2"}.get(band, "Jy")
     spec_unit = {"hi": "Jy", "ha": "erg s-1 cm-2 / (km s-1)"}.get(band, "erg s-1 cm-2 Angstrom-1")
     primary = fits.PrimaryHDU(pixels)
     h = primary.header
@@ -18,16 +18,16 @@ def write(path, band, pixels, edges, axis, density, response, args):
     h["PSFSEC"] = (args.beam, "Gaussian FWHM in arcsec")
     h["PIXPC"] = (args.map_pixel_pc, "Map pixel width in pc")
     h["PSFPC"] = (args.beam_pc, "Gaussian FWHM in pc")
-    if line:
+    if line or band == "xray":
         h["DXMINPC"] = (args.cell_min_pc, "Smallest input gas cell width in pc")
         h["DXMAXPC"] = (args.cell_max_pc, "Largest input gas cell width in pc")
-    h["DUST"] = args.dust and band != "hi"
+    h["DUST"] = args.dust and band not in ("hi", "xray")
     angle = args.inclination
     h["INCLIN"] = (angle, "Degrees from face-on")
     h["LOS"] = {0: "+z", 90: "+y"}.get(angle, "+y sin(i) +z cos(i)")
     h["LOSY"], h["LOSZ"] = direction(angle)  # receding line-of-sight vector in y,z
     h["PROFILE"] = args.profile
-    if args.stellar_z is not None and not line:
+    if args.stellar_z is not None and not line and band != "xray":
         h["ZASSUME"] = (args.stellar_z, "Assumed stellar metal mass fraction")
     for i, (coord, values) in enumerate(zip(("X", "Z" if angle == 90 else "SKYH"), edges), start=1):
         h[f"CTYPE{i}"] = coord
@@ -35,6 +35,12 @@ def write(path, band, pixels, edges, axis, density, response, args):
         h[f"CRPIX{i}"] = 1.0
         h[f"CRVAL{i}"] = (values[0] + values[1]) / 2  # centre of first FITS pixel
         h[f"CDELT{i}"] = values[1] - values[0]  # kpc per pixel
+    if band == "xray":
+        h["EMIN"] = (0.5, "Lower energy in keV")
+        h["EMAX"] = (2.0, "Upper energy in keV")
+        h["XMODEL"] = args.xray_model
+        primary.writeto(path, checksum=True)
+        return {"flux": float(pixels.sum()), "unit": image_unit, "energy_keV": [0.5, 2.0]}
     if line:
         h["RESTFRQ"] = (1420405751.77 if band == "hi" else 457e12, "Line rest frequency in Hz")
         h["DV"] = (args.dv, "Channel width in km/s")

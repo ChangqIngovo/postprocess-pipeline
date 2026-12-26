@@ -43,10 +43,10 @@ def rgb(g, r, i, stretch):
     return channels
 
 
-def _pair(folder, blue, red):
+def _pair(folder, blue, red, prefix):
     """Require registered pipeline maps at a common distance and resolution."""
-    a, h = fits.getdata(folder / f"{blue}.fits", 0, header=True)
-    b, k = fits.getdata(folder / f"{red}.fits", 0, header=True)
+    a, h = fits.getdata(folder / f"{prefix}{blue}.fits", 0, header=True)
+    b, k = fits.getdata(folder / f"{prefix}{red}.fits", 0, header=True)
     for name, header in ((blue, h), (red, k)):
         if header.get("BAND") != name or header.get("BUNIT") != "Jy":
             raise ValueError(f"Expected {name}.fits to contain {name} flux in Jy per pixel.")
@@ -60,7 +60,7 @@ def _pair(folder, blue, red):
     return a, b, h
 
 
-def write_colours(folder, bands):
+def write_colours(folder, bands, prefix=""):
     """Write available g−r and r−i maps and return the full-aperture AB colours."""
     folder = Path(folder)
     totals = {}
@@ -68,12 +68,12 @@ def write_colours(folder, bands):
         if blue not in bands or red not in bands:
             continue
         name = f"{blue}-{red}"
-        target = folder / f"{name}.fits"
+        target = folder / f"{prefix}{name}.fits"
         if target.exists():
             old = fits.getheader(target)
             if old.get("BAND") != name or old.get("MAGSYS") != "AB" or old.get("BUNIT") != "mag":
                 raise ValueError(f"Refusing to overwrite an unrelated file at {target}.")
-        a, b, h = _pair(folder, blue, red)
+        a, b, h = _pair(folder, blue, red, prefix)
         totals[name] = integrated(a, b)
         h["BAND"] = name
         h["BUNIT"] = ("mag", "AB colour, NaN for invalid fluxes")

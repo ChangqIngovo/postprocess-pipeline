@@ -1,14 +1,43 @@
 # postprocess-pipeline
 
-How does the same rotating disc appear in H I, Hα and starlight?
-This Python pipeline projects gas cells and stellar populations along the same
-line of sight at each requested inclination. Each band yields a FITS image
-and an integrated spectrum. Add `--cube` to keep **a spectrum at every pixel**.
+Compare one rotating galaxy in H I, Hα, starlight and soft X-rays.
+The eight spectral bands have images and full-aperture spectra. Use
+`--cube` for a spectrum at each pixel. The soft X-ray image integrates
+the intrinsic emission over 0.5–2 keV.
 
-[Full disc at four inclinations (PDF)](examples/inclinations.pdf) ·
-[Optical light and colours (PDF)](examples/optical.pdf) ·
-[Velocity maps and pixel spectra (PDF)](examples/cubes/moments.pdf) ·
-[Physical model](MODEL.md)
+[Data](examples/data) · [PNG figures](examples/png) · [Physical model](MODEL.md)
+
+## Example outputs
+
+The [example runner](examples/run.py) and [Gadi job](examples/gadi.pbs) keep
+all results in two folders. Each full run produces three PNGs.
+
+| File | Contents |
+|---|---|
+| [spectrum.png](examples/png/spectrum.png) | H I and Hα profiles, SDSS and 2MASS continua, in absolute units |
+| [nir_xray_radio.png](examples/png/nir_xray_radio.png) | 2MASS J, H, Ks, soft X-rays and H I 21 cm |
+| [optical.png](examples/png/optical.png) | RGB, g, r, i, Hα, g−r and r−i |
+| [examples/data/](examples/data) | Input NPZ, FITS maps and cubes, spectra in FITS tables, JSON summaries and [colours.csv](examples/data/colours.csv) |
+
+The four inclinations share the same physical and intensity scales in each
+image row. The grey strips in the spectrum show the relative filter throughput.
+The gaps between near-infrared filters have no sampled continuum.
+Radio here means the H I line. The X-ray panel uses a separate synthetic
+hot component and only includes hydrogen free–free emission.
+
+![Integrated spectra of the four views](examples/png/spectrum.png)
+
+To redraw the checked-in sample offline, run `python -m postprocess plot examples`
+after installing the package. To run the calculation locally after preparing
+the BC03 templates, use `python examples/run.py --ncores 4 --tag demo1`.
+For the cluster, see [Run on Gadi](#run-on-gadi).
+
+The supplied example includes all four views' maps and integrated spectra,
+the edge-on gas cubes and a small input fixture. The runner generates the
+100 pc input and both gas cubes at **every** requested angle. Job tags keep
+new products separate from the supplied files. For instance, `demo1_i45_hi.fits`
+and `demo1_i90_hi.fits` sit side by side in `examples/data/`.
+Run `python -m postprocess plot examples --tag demo1` to redraw only that run.
 
 ## Start with the whole spiral galaxy
 
@@ -18,7 +47,7 @@ over the outer kiloparsec, so all four spiral arms fit in the field.
 Young stars sample the H II distribution. The input is generated from
 [demo.py](postprocess/demo.py) with seed 42. It contains no QUOKKA data.
 
-![The full galaxy at four inclinations](examples/inclinations.png)
+![Near-infrared, soft X-ray and radio surface brightness](examples/png/nir_xray_radio.png)
 
 | Quantity | Default full disc | Optional coarse disc |
 |---|---:|---:|
@@ -72,14 +101,14 @@ Use `python -m postprocess demo galaxy43.npz --seed 43` for a new realisation.
 To split the full disc into four files, run
 `python -m postprocess demo split-disc --parts 4` and pass `split-disc` as
 one snapshot to `check` and `observe`. The reader requires all four parts.
-The smaller [300 pc fixture](examples/disc.npz) can be reproduced with
+The smaller [300 pc fixture](examples/data/disc.npz) can be reproduced with
 `python -m postprocess demo coarse.npz --cell-pc 300`.
 
 ## Spectral cubes
 
 Use `--bands` for the observations and `--cube` for the bands that need
-spatially resolved spectra. With no names after `--cube`, every selected
-band gets a cube. Omit the flag for the original images and integrated
+spatially resolved spectra. With no names after `--cube`, each selected
+spectral band gets a cube. The X-ray image has no spectral axis. Omit the flag for the original images and integrated
 spectra alone. The first command reproduces the gas example without BC03.
 The second needs the stellar templates and saves cubes only for H I, Hα and g.
 
@@ -97,19 +126,14 @@ density. Summing the cube over both spatial axes reproduces its `FLUX` column.
 
 | Cube | Spectral coordinate | Value per spatial pixel |
 |---|---|---|
-| [hi_cube.fits](examples/cubes/hi_cube.fits) | `VELOCITY` in km/s | Jy |
-| [ha_cube.fits](examples/cubes/ha_cube.fits) | `VELOCITY` in km/s | erg/s/cm² per km/s |
+| [hi_cube.fits](examples/data/i90_hi_cube.fits) | `VELOCITY` in km/s | Jy |
+| [ha_cube.fits](examples/data/i90_ha_cube.fits) | `VELOCITY` in km/s | erg/s/cm² per km/s |
 | `g`, `r`, `i`, `J`, `H`, `Ks` | `WAVELENGTH` in Å | Stellar flux density in erg/s/cm²/Å before filter weighting |
 
 Each line file also contains `MOMENT0` (integrated line flux per pixel),
 `MOMENT1` (mean receding velocity) and `MOMENT2` (observed velocity
 dispersion). The last two are in km/s and are NaN where the line flux is
-zero. The figure marks two sightlines on each map and plots their spectra.
-
-[45° velocity maps (PDF)](examples/cubes/moments45.pdf) ·
-[90° velocity maps (PDF)](examples/cubes/moments.pdf)
-
-![H I and Hα velocity moments and individual pixel spectra at 45 degrees](examples/cubes/moments45.png)
+zero.
 
 Extract the spectrum of the brightest H I pixel and a 5 × 5 aperture in the
 included edge-on example. This cube has 132 channels of width 5 km/s and
@@ -119,7 +143,7 @@ included edge-on example. This cube has 132 channels of width 5 km/s and
 import numpy as np
 from astropy.io import fits
 
-with fits.open("examples/cubes/hi_cube.fits", memmap=True) as f:
+with fits.open("examples/data/i90_hi_cube.fits", memmap=True) as f:
     cube = f[0].data
     v = f["SPECTRUM"].data["VELOCITY"].copy()  # km/s
     y, x = np.unravel_index(f["MOMENT0"].data.argmax(), cube.shape[1:])
@@ -140,8 +164,7 @@ The pipeline writes spectral blocks in order. Allow about
 `4 × channels × height × width` bytes per cube plus FITS extensions.
 `summary.json` records each file's shape, units and size. Run `observe`
 on the snapshot to add cubes to a new output folder. The `plot` command
-can redraw velocity maps from saved cubes but cannot infer a local spectrum
-from a previously integrated observation.
+reads existing FITS products and does not reconstruct missing cubes.
 
 ## Parallel execution
 
@@ -173,17 +196,15 @@ python -m postprocess observe galaxy.npz --bands hi ha -i 37.5 --pixel-pc 100 --
 python -m postprocess observe galaxy.npz --bands all --inclination 0 45 75 90 --dust --pixel-pc 100 --beam 5 --sigma 5 --cube hi ha --out out-views
 ```
 
-A single angle writes directly to the requested folder. Multiple angles
-produce `i0/`, `i45/`, `i75/` and `i90/` in this example. Each folder contains
-its own maps, spectra, summary and preview. The parent folder contains the
-comparison figures in PDF and PNG. A run with only optical bands also works.
+The general-purpose `observe --out out-views` command keeps its existing
+per-inclination FITS layout. A single view writes to the requested folder.
+The example runner collects the same files in `examples/data/` and names
+them by inclination. Each row of a comparison shares a physical field of
+view and colour scale.
 
-[Integrated colours (CSV)](examples/colours.csv) ·
-[Edge-on FITS files and spectra](examples/observation)
+[Integrated colours (CSV)](examples/data/colours.csv) · [FITS products](examples/data)
 
-All columns share the same physical field of view. Each row has one colour
-scale. The line profiles in this comparison are normalised to their own peaks. The FITS spectra
-retain their physical units. At 0°, 45°, 75° and 90°, the H I flux-weighted
+At 0°, 45°, 75° and 90°, the H I flux-weighted
 velocity dispersions are 11.6, 105.2, 143.3 and 148.3 km/s, respectively.
 The integrated H I flux is 212.224 Jy km/s in every view. The edge-on
 profile has peaks at −202.5 and +202.5 km/s.
@@ -194,10 +215,10 @@ Use `--bands visible` for the SDSS g, r and i bands alone, or `--bands all`
 to include the lines and near-infrared bands. The optical images trace
 stellar light. Hα emission is a separate measurement.
 
-![Optical continuum, surface brightness and AB colour maps](examples/optical.png)
+![Optical continuum, surface brightness and AB colour maps](examples/png/optical.png)
 
 Rows show the SDSS colour composite, the g, r and i surface brightnesses,
-then g−r and r−i in AB magnitudes. Annotations marked *total* refer to
+Hα, then g−r and r−i in AB magnitudes. Annotations marked *total* refer to
 the full aperture. For this dust-attenuated test disc the integrated g−r
 changes from 0.493 mag face-on to 0.667 mag edge-on. This depends on the
 assumed stellar populations and dust distribution.
@@ -219,10 +240,9 @@ observation with the missing bands.
 
 | Product | Contents |
 |---|---|
-| `preview.png`, `preview.pdf` | All measured maps and full-aperture spectra for one inclination, with physical units |
-| `moments.png`, `moments.pdf` | Surface brightness, velocity, dispersion and pixel spectra for available gas cubes |
-| `inclinations.png`, `inclinations.pdf` | Shared bands for multiple views, with overlaid gas profiles when present |
-| `optical.png`, `optical.pdf` | Available optical maps, three-band RGB if possible, and the available colours |
+| `spectrum.png` | Velocity profiles and stellar continuum for the available spectral bands |
+| `nir_xray_radio.png` | Available near-infrared, soft X-ray and H I images |
+| `optical.png` | Available optical images, Hα, RGB and colours |
 | `g-r.fits`, `r-i.fits` | Per-view colour images with `BUNIT=mag`, `MAGSYS=AB` and the integrated colour in `COLINT` when defined |
 | `colours.csv` | Integrated colours in AB mag by inclination in degrees, when a pair of filters is available |
 
@@ -237,9 +257,10 @@ run, each subdirectory retains all of its individual band images and spectra.
 | `ha` | Hα line flux, erg/s/cm² | Flux per km/s against velocity in km/s |
 | `visible` | SDSS `g r i` flux densities, Jy | Stellar continuum in erg/s/cm²/Å against wavelength in Å |
 | `nir` | 2MASS `J H Ks` flux densities, Jy | Stellar continuum in the same units |
+| `xray` | Intrinsic 0.5–2 keV energy flux, erg/s/cm² | Image only |
 
 - Combine groups or individual filters, e.g. `--bands hi ha g Ks`. Names are case-sensitive.
-- `all` requires every band. `auto` explicitly selects the bands supported at every requested angle.
+- `all` requires all eight spectral bands and includes the X-ray image when supported. `auto` explicitly selects the bands supported at every requested angle.
   If this includes starlight the SSP cache is still required.
 - `check` lists available fields and explains each exclusion. Run it with the same
   `--inclination`, `--dust`, `--profile` and `--stellar-z` options as the observation.
@@ -263,6 +284,7 @@ unit mismatch. Both coordinates and velocities must be in the galaxy frame.
 | Both lines | `gas_x size temp` | x in kpc, cell side in pc, temperature in K |
 | H I | `nhi` | Neutral atomic hydrogen per cm³ |
 | Hα | `nhii ne` | Protons and electrons per cm³ |
+| X-rays | `gas_x size` plus `temp ne nhii` or `xray_emissivity` | Hot hydrogen, or precomputed intrinsic free–free emissivity in erg/s/cm³ over 0.5–2 keV |
 | Starlight | `star_x birth_mass age star_Z` | x in kpc, initial mass in solar masses, age in Myr, absolute metal mass fraction |
 
 Add the components below for the requested angle. Positions are in kpc and
@@ -273,6 +295,11 @@ velocities are in km/s. The x axis is the line of nodes.
 | 0° | `gas_y vz` | `star_y` |
 | Between 0° and 90° | `gas_y gas_z vy vz` | `star_y star_z` |
 | 90° | `gas_z vy` | `star_z` |
+
+The X-ray image needs the same gas coordinates as the lines and no velocities.
+With no precomputed emissivity, at least one ionised cell at T ≥ 10⁵ K is
+required. An explicit `--bands xray` request fails if these inputs are missing.
+See the [assumptions](MODEL.md#soft-x-rays) before interpreting this image.
 
 With `--dust`, each sample integrates `av_per_pc` (mag/pc) along the
 chosen direction. This requires a complete uniform cubic mesh with all three
@@ -315,19 +342,20 @@ to the NPZ schema or add a reader in [quokka.py](postprocess/quokka.py).
 
 ## Read the products
 
-Each original band file has a primary image indexed as `[sky height, x]` and a `SPECTRUM` table.
+Every FITS map has a primary image indexed as `[sky height, x]`.
+The gas lines and stellar bands also have a `SPECTRUM` table.
 The linear spatial coordinates are in kpc. The FITS header records the
 inclination in degrees (`INCLIN`) and the receding direction (`LOSY`, `LOSZ`).
 The vertical coordinate runs from −y at 0° to +z at 90°. The line spectra contain velocity
 centres and channel-averaged flux density. The continuum records the received
 stellar spectrum over the filter range and the separate response curve.
 `summary.json` gives integrated fluxes, units and run settings.
-`preview.png` labels the projected coordinates X and h in kpc and the map intensity on a separate colour bar. A scale bar marks a physical length in each panel.
+Each image plate labels the projected coordinates X and h in kpc and the map intensity on a separate colour bar. A scale bar marks a physical length in each panel.
 
 ~~~python
 from astropy.io import fits
 
-with fits.open("examples/observation/hi.fits") as hdus:
+with fits.open("examples/data/i90_hi.fits") as hdus:
     image = hdus[0].data
     spec = hdus["SPECTRUM"].data
     velocity = spec["VELOCITY"]  # km/s
@@ -351,7 +379,7 @@ bash examples/setup_gadi.sh
 
 Use `.venv-gadi/bin/python` for this project. An NPZ field check needs only
 NumPy, and emission lines without attenuation do not import the stellar
-filters or the dust model. For the eight-band example, prepare BC03 once
+filters or the dust model. For the full example, prepare BC03 once
 while you have network access. Skip this step if the cache is already present.
 
 ```bash
@@ -364,68 +392,46 @@ from the repository root, replacing `PROJECT` and the storage mount with
 your allocation and the location of your checkout.
 
 ```bash
-qsub -P PROJECT -l storage=gdata/PROJECT -v INCLINATION=0:45:75:90 examples/gadi.pbs
-```
-
-The PBS script requests 32 CPUs and 32 GB on one node, sets BLAS and
-OpenMP to one thread per worker, and passes `PBS_NCPUS` to `--ncores`.
-The walltime request is one hour. The first job creates the 96 MB input
-`.cache/disc100-s42.npz` in the checkout. Subsequent jobs reuse it.
-The default inclination is 90°.
-By default PBS makes all eight images and spectra and both gas cubes.
-Set `BANDS=hi:ha` to skip BC03 entirely. An explicit `BANDS` list gets cubes
-for every listed band unless `CUBE` selects a subset. Use colon-separated
-lists, `CUBE=off` for no cubes or `CUBE=all` for all observed bands.
-For four angles (0°, 45°, 75°, 90°), allow about 216 MB for the gas cubes
-or 6.93 GB for all eight bands, in addition to maps and figures.
-
-~~~bash
-# Gas only, no stellar cache required
-qsub -P PROJECT -l storage=gdata/PROJECT -v BANDS=hi:ha,INCLINATION=0:45:75:90 examples/gadi.pbs
-# All eight cubes per view, after preparing BC03
-qsub -P PROJECT -l storage=gdata/PROJECT -v CUBE=all,INCLINATION=0:45:75:90 examples/gadi.pbs
-~~~
-
-By default the job writes `mockobs-JOBID.log` as it runs and publishes
-`out-JOBID/` after all angles and plots succeed. Both use the full job ID,
-including `.gadi-pbs`. The live log includes the temporary directory and
-each cube's path and dimensions. The temporary products are removed on
-failure. PBS also returns the merged output and resource report to the
-submission directory as `mockobs.oNUMBER`.
-
-To put the live log and outputs on scratch while keeping the snapshot and
-stellar templates in the checkout, mount both filesystems and set `OUT_ROOT`.
-Check the project's byte and file quotas with `lquota` before submitting.
-
-~~~bash
-root="/scratch/PROJECT/$USER/mockobs"
-job=$(qsub -P PROJECT -l storage=gdata/PROJECT+scratch/PROJECT \
-    -v "OUT_ROOT=$root,CUBE=all,INCLINATION=0:45:75:90" examples/gadi.pbs)
+job=$(qsub -P PROJECT -l storage=gdata/PROJECT examples/gadi.pbs)
 echo "$job"
-tail -F "$root/mockobs-$job.log"
-~~~
-
-The live file appears when the job starts. Press Ctrl+C to stop following
-the log. Inspect `$root/out-$job/` after success. The FITS writer streams the
-primary array once, updates its reserved checksum cards in place and appends
-the spectrum and other extensions. A write error gives the affected file,
-inclination and stage. Free space on a filesystem can exceed the remaining
-project quota. See the [Gadi job guide](https://handson-with-gadi.readthedocs.io/en/latest/tutorial/jobs.html).
-
-Use `BEAM=0` for the native projection, or `SAMPLE=coarse`
-for a quick 300 pc test with an 8 arcsec beam.
-
-```bash
-qsub -P PROJECT -l storage=gdata/PROJECT -v BEAM=0 examples/gadi.pbs
-qsub -P PROJECT -l storage=gdata/PROJECT -v SAMPLE=coarse,INCLINATION=0:45:75:90 examples/gadi.pbs
+tail -F "examples/data/mockobs-$job.log"
 ```
 
-To regenerate figures in an existing output directory, pass its path in
-`PLOT_DIR`. Substitute your actual job directory for `out-JOBID`. This
-runs only the plotting command on the compute node.
+The job requests 32 CPUs, 32 GB and one hour. It uses four views (0°, 45°,
+75° and 90°), a 100 pc grid, a 5 arcsec beam, all nine images, eight
+integrated spectra and two gas cubes per view. It generates and reuses
+`examples/data/disc100-s42.npz`. The existing BC03 library is a shared
+dependency in `.cache/bc03.npz`.
+
+The live log starts when the job runs. Press Ctrl+C to stop following it.
+PBS returns its own resource report to the submission directory. After all
+views succeed, locate the products by the numeric part of the job ID.
 
 ```bash
-qsub -P PROJECT -l storage=gdata/PROJECT -l ncpus=1,mem=4GB -v PLOT_DIR=out-JOBID examples/gadi.pbs
+id=${job%%.*}
+ls -lh examples/data/"${id}"_* examples/png/"${id}"_*
 ```
 
-![Eight edge-on maps and their spectra](examples/observation/preview.png)
+For example, `123_i45_hi_cube.fits` is job 123 at 45°. The corresponding
+figure is `examples/png/123_spectrum.png`. The example publishes files only
+when the whole run succeeds and refuses to replace another run's files.
+The default four views require about 216 MB for the gas cubes. All eight
+spectral cubes require about 6.93 GB plus maps. Check `lquota` before
+submitting. Set `OUT_ROOT=/scratch/PROJECT/$USER/examples` and request
+both storage mounts to put the same two folders on scratch.
+
+| PBS setting | Effect |
+|---|---|
+| `INCLINATION=90` | Edge-on only |
+| `BANDS=hi:ha` | Gas lines and their cubes, without BC03 |
+| `CUBE=off` or `CUBE=all` | Disable cubes or save all selected spectral cubes |
+| `BEAM=0` | Native resolution |
+| `SAMPLE=coarse` | Use 300 pc cells and an 8 arcsec beam |
+| `PLOT_DIR=examples,PLOT_TAG=123` | Replot job 123 from its FITS files |
+
+Use colons within lists and commas between PBS variables.
+
+```bash
+qsub -P PROJECT -l storage=gdata/PROJECT -v BANDS=hi:ha,INCLINATION=0:90 examples/gadi.pbs
+qsub -P PROJECT -l storage=gdata/PROJECT -v PLOT_DIR=examples,PLOT_TAG=123 examples/gadi.pbs
+```

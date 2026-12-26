@@ -35,6 +35,7 @@ def parse(argv):
     prep.add_argument("--ssp", type=Path, default=CACHE)
     plot = cmds.add_parser("plot", help="rebuild figures and optical colours from saved FITS")
     plot.add_argument("folder", type=Path)
+    plot.add_argument("--tag", default="", help="run tag or numeric PBS job ID in the flat example")
     check = cmds.add_parser("check", help="list bands allowed by the input fields")
     obs = cmds.add_parser("observe", help="write FITS maps, integrated spectra and optional cubes")
     for cmd in (check, obs):
@@ -45,7 +46,7 @@ def parse(argv):
         cmd.add_argument("--stellar-z", type=float, help="assumed stellar metal mass fraction if absent")
         cmd.add_argument("--dust", action="store_true", help="use foreground extinction for H-alpha and starlight")
         cmd.add_argument("--ssp", type=Path, default=CACHE)
-    obs.add_argument("--bands", nargs="+", help="hi ha visible nir g r i J H Ks, all or auto")
+    obs.add_argument("--bands", nargs="+", help="hi ha visible nir g r i J H Ks xray, all or auto")
     obs.add_argument("--cube", nargs="*", metavar="BAND",
                      help="also write spectral cubes for named bands or, with no names, all observed bands")
     obs.add_argument("--ncores", type=int, default=1, help="total CPU worker budget, 1 to 32")
@@ -89,10 +90,11 @@ def observe(snapshot, bands, args, folder, grid):
     import numpy as np
     from . import image, lines, output, stars, view
 
-    gas = any(b in ("hi", "ha") for b in bands)
+    has_lines = any(b in ("hi", "ha") for b in bands)
+    gas = has_lines or "xray" in bands
     filters = [b for b in bands if b in stars.FILTERS]
     angle = args.inclination
-    data = view.project(snapshot, angle, gas, bool(filters))
+    data = view.project(snapshot, angle, gas, bool(filters), velocity=has_lines)
     if args.dust and "av_per_pc" in snapshot and ("ha" in bands or filters):
         from . import extinction
 
@@ -115,15 +117,20 @@ def observe(snapshot, bands, args, folder, grid):
     if "ha" in bands:
         excluded = (data["temp"] < lines.HA_MIN) | (data["temp"] > lines.HA_MAX)
         meta["ha_excluded_cells"] = int(excluded.sum())  # report the model's temperature cut
+    if "xray" in bands:
+        args.xray_model = "input" if "xray_emissivity" in data else "H free-free"
     for band in bands:
         is_line = band in ("hi", "ha")
         if is_line:
             weights, axis, flux, velocity_edges = line(data, band, args)
             response = None
+        elif band == "xray":
+            weights = lines.xray(data, args.distance)
+            axis = flux = response = None  # image integrated over the soft X-ray band
         else:
             weights, axis, flux, response = continuum[band]
-        pixels = image.render(data, weights, is_line, edges, fwhm, angle, args.workers)
-        if not np.isfinite(flux).all() or not np.isfinite(pixels).all():
+        pixels = image.render(data, weights, band not in filters, edges, fwhm, angle, args.workers)
+        if (flux is not None and not np.isfinite(flux).all()) or not np.isfinite(pixels).all():
             raise ValueError(f"non-finite prediction for {band}. Check units")
         if not np.isclose(pixels.sum(), weights.sum(), rtol=1e-7, atol=0):
             raise ValueError(f"lost flux in {band}. Check the pixel scale")
@@ -148,8 +155,9 @@ def run(args):
     if args.action == "plot":
         from .plots import plot
 
-        plot(args.folder)
-        print(f"Updated figures in {args.folder}")
+        if args.tag and not args.tag.replace("-", "").isalnum():
+            raise ValueError("use letters, digits or hyphens for the run tag")
+        plot(args.folder, args.tag + "_" if args.tag else "")
         return
     if args.action == "prepare":
         from . import ssp
@@ -185,7 +193,7 @@ def run(args):
         for group, reason in status.items():
             print(f"{group:8s}  {' '.join(inputs.GROUPS[group]):9s}  {reason or 'fields ready'}")
             if reason and not common[group]:
-                common[group] = f"{angle:g} deg, {reason}"
+                common[group] = reason if reason == inputs.NO_HOT else f"{angle:g} deg, {reason}"
     if args.action == "check":
         if not args.ssp.is_file() and not common["visible"]:
             print("Stellar templates absent. Run 'python -m postprocess prepare' before observing stars.")
@@ -196,9 +204,13 @@ def run(args):
     if args.cube is None:
         args.cube = []
     elif args.cube in ([], ["all"]):
-        args.cube = bands
+        args.cube = [b for b in bands if b in inputs.SPECTRAL]
+        if not args.cube:
+            raise ValueError("X-ray is an integrated image only. No spectral cube available.")
     else:
         args.cube = inputs.choose(args.cube, common)
+        if "xray" in args.cube:
+            raise ValueError("X-ray is an integrated image only. No spectral cube available.")
         if not set(args.cube).issubset(bands):
             raise ValueError("--cube must be a subset of the observed --bands")
     for key in ("distance", "dv", "pixel_pc", "beam", "sigma"):

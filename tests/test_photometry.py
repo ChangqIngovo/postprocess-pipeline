@@ -10,7 +10,7 @@ from numpy.testing import assert_allclose
 
 from postprocess.photometry import colour, integrated, rgb, write_colours
 
-SAMPLE = Path(__file__).parents[1] / "examples" / "observation"
+SAMPLE = Path(__file__).parents[1] / "examples" / "data"
 
 
 def test_colour():
@@ -40,7 +40,7 @@ def test_rgb():
 def test_products(tmp_path):
     """Partial selection, header integrity and repeated rendering of a real example."""
     for band in "gri":
-        copyfile(SAMPLE / f"{band}.fits", tmp_path / f"{band}.fits")
+        copyfile(SAMPLE / f"i90_{band}.fits", tmp_path / f"{band}.fits")
     assert not write_colours(tmp_path, ["g", "i"])
     assert set(write_colours(tmp_path, ["g", "r"])) == {"g-r"}
     totals = write_colours(tmp_path, ["g", "r", "i"])
@@ -48,8 +48,8 @@ def test_products(tmp_path):
     for name, total in totals.items():
         data, hdr = fits.getdata(tmp_path / f"{name}.fits", header=True)
         blue, red = name.split("-")
-        a, h = fits.getdata(SAMPLE / f"{blue}.fits", header=True)
-        b = fits.getdata(SAMPLE / f"{red}.fits")
+        a, h = fits.getdata(SAMPLE / f"i90_{blue}.fits", header=True)
+        b = fits.getdata(SAMPLE / f"i90_{red}.fits")
         assert_allclose(data, colour(a, b))
         assert hdr["BUNIT"] == "mag" and hdr["MAGSYS"] == "AB"
         assert hdr["COLINT"] == pytest.approx(total)
@@ -59,14 +59,14 @@ def test_products(tmp_path):
         with fits.open(tmp_path / f"{name}.fits") as hdus:
             assert len(hdus) == 1 and hdus[0].verify_checksum() == 1
     for name in ("g.fits", "r.fits", "i.fits"):
-        assert (tmp_path / name).read_bytes() == (SAMPLE / name).read_bytes()
+        assert (tmp_path / name).read_bytes() == (SAMPLE / f"i90_{name}").read_bytes()
 
 
 @pytest.mark.parametrize("key", ["PSFSEC", "DUST", "CRVAL1", "INCLIN"])
 def test_mismatch(tmp_path, key):
     """Do not divide maps with different physical meaning."""
     for band in "gr":
-        copyfile(SAMPLE / f"{band}.fits", tmp_path / f"{band}.fits")
+        copyfile(SAMPLE / f"i90_{band}.fits", tmp_path / f"{band}.fits")
     value = fits.getval(tmp_path / "g.fits", key)
     fits.setval(tmp_path / "r.fits", key, value=not value if key == "DUST" else value + 1)
     with pytest.raises(ValueError, match=key):

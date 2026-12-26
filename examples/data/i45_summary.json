@@ -1,0 +1,79 @@
+{
+  "settings": {
+    "action": "observe",
+    "file": "examples/data/disc100-s42.npz",
+    "inclination": 45.0,
+    "profile": "npz",
+    "stellar_z": null,
+    "dust": true,
+    "ssp": ".cache/bc03.npz",
+    "bands": [
+      "all"
+    ],
+    "cube": [],
+    "ncores": 32,
+    "out": "examples/data",
+    "distance": 10,
+    "pixel_pc": 100.0,
+    "beam": 5.0,
+    "dv": 5,
+    "sigma": 5.0,
+    "workers": 8,
+    "map_pixel_pc": 99.99999999999787,
+    "beam_pc": 242.40684055476802,
+    "cell_min_pc": 100.0,
+    "cell_max_pc": 100.0,
+    "xray_model": "input"
+  },
+  "bands": {
+    "hi": {
+      "flux": 212.22410865529352,
+      "unit": "Jy km s-1",
+      "samples": 108
+    },
+    "ha": {
+      "flux": 4.424985267942748e-12,
+      "unit": "erg s-1 cm-2",
+      "samples": 108
+    },
+    "g": {
+      "flux": 0.6452343890172266,
+      "unit": "Jy",
+      "samples": 2003
+    },
+    "r": {
+      "flux": 1.0374261023250901,
+      "unit": "Jy",
+      "samples": 1663
+    },
+    "i": {
+      "flux": 1.3676239532495456,
+      "unit": "Jy",
+      "samples": 1783
+    },
+    "J": {
+      "flux": 2.2460164521263004,
+      "unit": "Jy",
+      "samples": 185
+    },
+    "H": {
+      "flux": 2.7552721855232853,
+      "unit": "Jy",
+      "samples": 109
+    },
+    "Ks": {
+      "flux": 2.2464691370326637,
+      "unit": "Jy",
+      "samples": 111
+    },
+    "xray": {
+      "flux": 4.6440991943830074e-15,
+      "unit": "erg s-1 cm-2",
+      "energy_keV": [
+        0.5,
+        2.0
+      ]
+    }
+  },
+  "ha_excluded_cells": 0
+}

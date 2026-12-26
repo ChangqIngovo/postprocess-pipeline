@@ -57,7 +57,7 @@ def plot(view):
     """Plot available gas cube extensions in a common physical frame."""
     from .plots import axes, save
 
-    bands = [b for b in ("hi", "ha") if (view.folder / f"{b}_cube.fits").is_file()]
+    bands = [b for b in ("hi", "ha") if (view.path(b + "_cube")).is_file()]
     if not bands:
         return
     x0, x1, y0, y1 = maps.bounds([view])
@@ -70,7 +70,7 @@ def plot(view):
     titles = ("Integrated surface brightness", "Mean velocity", "Velocity dispersion")
     for i, band in enumerate(bands):
         bottom = 0.99 + step * (len(bands) - 1 - i)
-        with fits.open(view.folder / f"{band}_cube.fits") as hdus:
+        with fits.open(view.path(band + "_cube")) as hdus:
             m0, m1, m2 = [hdus[f"MOMENT{j}"].data for j in range(3)]
             m0 = np.where(np.isfinite(m0) & (m0 > 0), m0, 0)
             peak = np.max(m0) or 1.0
@@ -99,4 +99,6 @@ def plot(view):
             ax.set_title(rf"({ascii_lowercase[4*i+3]})  {maps.LABELS[band]}    $i={view.angle:g}^\circ$",
                          loc="right", fontsize=11)
             _profiles(ax, sky, view, band, hdus, m0)
-    save(fig, view.folder / "moments")
+    folder = view.folder.parent / "png" if view.prefix else view.folder
+    folder.mkdir(exist_ok=True)
+    save(fig, folder / (view.prefix + "moments"))

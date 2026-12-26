@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from .lines import MH, MSUN, PC
+from .lines import MH, MSUN, PC, freefree
 
 CELL_PC = 100  # default whole-disc cell width
 HI_MASS = 5e9  # Msun, excludes helium
@@ -49,6 +49,10 @@ def galaxy(seed=42, cell_pc=CELL_PC):
     for key, coord in zip(("gas_x", "gas_y", "gas_z"), (x, y, z)):
         data[key] = np.broadcast_to(coord.astype("f4"), shape).ravel()
     data["size"] = np.full(nhi.size, cell_pc, dtype="f4")
+    # Separate illustrative hot phase, leaving the warm and neutral gas unchanged.
+    hot = 0.008 * np.exp(-r / 5 - abs(z) / 0.85) * (0.6 + arms) * (r < 16)
+    # Adopt n_e = n_p in cm^-3, with a thicker disc and the same spiral pitch.
+    data["xray_emissivity"] = freefree(5e6, hot, hot).ravel()  # erg/s/cm³, keep float64
     return data
 
 

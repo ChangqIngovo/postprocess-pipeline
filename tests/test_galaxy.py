@@ -57,14 +57,14 @@ def test_default_example(tmp_path, monkeypatch):
 @pytest.mark.parametrize("band", ["hi", "ha"])
 def test_example_cubes(band):
     """The published cubes and images must cover the same edge-on full disc."""
-    root = Path(__file__).parents[1] / "examples"
-    with fits.open(root / "cubes" / f"{band}_cube.fits") as f:
+    root = Path(__file__).parents[1] / "examples" / "data"
+    with fits.open(root / f"i90_{band}_cube.fits") as f:
         for hdu in f:
             assert hdu.verify_checksum() == 1
         h = f[0].header
         assert_allclose([h["DXMINPC"], h["PIXPC"], h["PSFSEC"], h["INCLIN"]], [100, 100, 5, 90])
         assert h["NAXIS1"] * h["CDELT1"] >= 33.6  # kpc, including beam padding
-        image = fits.getdata(root / "observation" / f"{band}.fits")
+        image = fits.getdata(root / f"i90_{band}.fits")
         flux = f[0].data.sum(axis=0, dtype=float) * h["DV"]  # channel integral
         assert_allclose(flux, image, rtol=1e-6, atol=1e-12 * image.max())
         if band == "hi":

@@ -11,7 +11,7 @@ from matplotlib.ticker import AutoMinorLocator, MaxNLocator
 from .inputs import BANDS
 from .photometry import rgb
 
-LABELS = {"hi": "H I  21 cm", "ha": r"H$\alpha$", "rgb": r"SDSS $gri$",
+LABELS = {"xray": "X-ray  0.5–2 keV  (free–free)", "hi": "H I  21 cm", "ha": r"H$\alpha$", "rgb": r"SDSS $gri$",
           "g-r": r"$g-r$", "r-i": r"$r-i$", "Ks": r"2MASS $K_{\rm s}$"}
 LABELS.update({b: "SDSS $" + b + "$" for b in "gri"})
 LABELS.update({b: "2MASS $" + b + "$" for b in "JH"})
@@ -27,25 +27,30 @@ class View:
     angle: float
     extent: tuple
     area: float
+    prefix: str = ""
+
+    def path(self, band):
+        """Locate one FITS product in either a flat or a per-view folder."""
+        return self.folder / f"{self.prefix}{band}.fits"
 
     def surface(self, band):
         """Convert per-pixel flux to flux per square arcsecond."""
-        return fits.getdata(self.folder / f"{band}.fits", 0) / self.area  # angular pixel area
+        return fits.getdata(self.path(band), 0) / self.area  # angular pixel area
 
 
-def read(folder):
+def read(folder, prefix=""):
     """Read viewing geometry from the linear FITS axes, including offset grids."""
-    bands = [b for b in BANDS if (folder / f"{b}.fits").is_file()]
+    bands = [b for b in BANDS if (folder / f"{prefix}{b}.fits").is_file()]
     if not bands:
         raise ValueError(f"No pipeline FITS images in {folder}")
-    h = fits.getheader(folder / f"{bands[0]}.fits")
+    h = fits.getheader(folder / f"{prefix}{bands[0]}.fits")
     extent = []
     for j in (1, 2):
         start = h[f"CRVAL{j}"] + (0.5 - h[f"CRPIX{j}"]) * h[f"CDELT{j}"]  # first pixel edge
         extent.extend([start, start + h[f"CDELT{j}"] * h[f"NAXIS{j}"]])  # last pixel edge, kpc
     arcsec = np.rad2deg(1.0) * 3600 / (1000 * h["DISTMPC"])  # arcsec per projected kpc
     area = abs(h["CDELT1"] * h["CDELT2"]) * arcsec**2  # square arcseconds per pixel
-    return View(folder, bands, h.get("INCLIN", 90), tuple(extent), area)
+    return View(folder, bands, h.get("INCLIN", 90), tuple(extent), area, prefix)
 
 
 def bounds(views):
@@ -68,7 +73,7 @@ def layer(views, band):
         white = np.percentile(valid, 99.8) if valid.size else 1  # shared white for Lupton stretch
         return [rgb(*t, white) for t in triplets], None, None, ""
     if band in COLOURS:
-        maps = [fits.getdata(v.folder / f"{band}.fits", 0).copy() for v in views]
+        maps = [fits.getdata(v.path(band), 0).copy() for v in views]
         for b in (band[0], band[-1]):
             fluxes = [v.surface(b) for v in views]
             floor = max(f.max() for f in fluxes) * 1e-4  # mask faint PSF wings in figures only
@@ -80,8 +85,10 @@ def layer(views, band):
         return maps, "RdYlBu_r", Normalize(low, max(low + 0.1, high)), "AB colour  [mag]"
     fluxes = [v.surface(band) for v in views]
     peak = max(f.max() for f in fluxes) or 1
-    if band in ("hi", "ha"):
+    if band in ("hi", "ha", "xray"):
         unit = r"Jy km s$^{-1}$ arcsec$^{-2}$" if band == "hi" else r"erg s$^{-1}$ cm$^{-2}$ arcsec$^{-2}$"
+        if band == "xray":
+            return fluxes, "viridis", LogNorm(peak / 1e4, peak), unit  # four decades in surface brightness
         decades = 3.5 if band == "hi" else 5.0  # line display range in dex
         return fluxes, "inferno" if band == "hi" else "magma", LogNorm(peak / 10**decades, peak), unit
     with np.errstate(divide="ignore", invalid="ignore"):
@@ -113,7 +120,7 @@ def draw(ax, view, band, pixels, limits, palette, norm, tag):
         axis.set_minor_locator(AutoMinorLocator(2))
     label = f"({tag})  {LABELS[band]}"
     if band in COLOURS:
-        value = fits.getheader(view.folder / f"{band}.fits").get("COLINT")
+        value = fits.getheader(view.path(band)).get("COLINT")
         if value is not None:
             label += f"    {value:.2f} mag (total)"
     ax.text(0.04, 0.95, label, transform=ax.transAxes,

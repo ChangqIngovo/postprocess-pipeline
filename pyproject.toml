@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "postprocess-pipeline"
-version = "0.5.0"
+version = "0.6.0"
 description = "Images, spectra and spectral cubes of simulated discs at arbitrary inclinations"
 requires-python = ">=3.10"
 dependencies = [
@@ -21,3 +21,6 @@ postprocess = "postprocess.__main__:main"
 
 [tool.setuptools]
 packages = ["postprocess"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

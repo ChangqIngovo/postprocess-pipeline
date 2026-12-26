@@ -9,6 +9,7 @@ MSUN = 1.98841e33  # g
 MH = 1.673773e-24  # g per H atom, QUOKKA thermophotochemistry_handwritten/network.hpp
 KB = 1.380649e-16  # erg/K
 PLANCK = 6.62607015e-27  # erg s
+XRAY_MIN = 1e5  # K, minimum temperature of an emitting hot cell
 HA_MIN, HA_MAX = 500.0, 30_000.0  # K, our warm-gas selection
 
 
@@ -102,3 +103,25 @@ def profile(data, weights, edges, sigma_inst=0.0, ncores=1):
     for part in map_batches(integrate, range(0, weights.size, step), ncores):
         total += part  # fixed summation order for all core counts
     return total / width  # mean flux density per km/s
+
+
+def freefree(temp, ne, nhii):
+    """Intrinsic 0.5–2 keV hydrogen free–free emissivity in erg/s/cm³ with g_ff = 1."""
+    kt = KB * temp / 1.602176634e-9  # thermal energy in keV, exact SI conversion
+    fraction = np.exp(-0.5 / kt) - np.exp(-2 / kt)  # integrate exp(−E/kT) over the band
+    emissivity = 1.426e-27 * np.sqrt(temp) * ne * nhii * fraction
+    # Katz & Waxman arXiv:0706.3485, Eq. A1 integrated over frequency for Z = 1.
+    return emissivity
+
+
+def xray(data, distance):
+    """Use the supplied band emissivity or compute the intrinsic hot-gas continuum."""
+    emission = data.get("xray_emissivity")
+    if emission is None:
+        temp = _temperature(data)
+        hot = temp >= XRAY_MIN  # K, colder cells are exponentially suppressed in this band
+        emission = np.zeros_like(temp)
+        emission[hot] = freefree(temp[hot], data["ne"][hot], data["nhii"][hot])
+    volume = (np.asarray(data["size"], dtype=float) * PC) ** 3  # cell volume in cm³
+    area = 4 * np.pi * (distance * 1e6 * PC) ** 2  # spherical dilution in cm²
+    return emission * volume / area  # Bromm & Yoshida arXiv:1102.4638, Eq. 5 integrated over ν

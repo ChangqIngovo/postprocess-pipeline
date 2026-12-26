@@ -41,7 +41,9 @@ def test_products(scene, tmp_path, monkeypatch):
     out = tmp_path / "all"
     assert main(scene + ["--bands", "all", "--cube", "--dust", "--ncores", "8", "--out", str(out)]) == 0
     meta = json.loads((out / "summary.json").read_text())["bands"]
-    for band in inputs.BANDS:
+    assert set(meta) == set(inputs.SPECTRAL)
+    assert not (out / "xray_cube.fits").exists()
+    for band in inputs.SPECTRAL:
         path = out / f"{band}_cube.fits"
         with fits.open(path) as f, fits.open(out / f"{band}.fits") as original:
             f.verify("exception")

@@ -1,7 +1,7 @@
 # From the simulation to the observer
 
 At each inclination all bands share one distance, viewing direction and spatial grid.
-Gas cells set the line emission. The ages, birth masses and metallicities
+Gas cells set the line and X-ray emission. The ages, birth masses and metallicities
 of stellar populations set the continuum. This separation lets us test each
 measurement against the integrated spectrum of exactly the same sources.
 
@@ -105,6 +105,32 @@ of cumulative probabilities, following the pixel integration described by
 Each line has a symmetric velocity window covering at least eight dispersions
 beyond all emitting cells. Summing the channel means times the channel width
 recovers the map integral.
+
+### Soft X-rays
+
+The warm gas in the example reaches only $10^4$ K. We add a separate,
+illustrative ionised hydrogen component at $5\times 10^6$ K. Its density
+is $0.008\exp(-R/5-|z|/0.85)(0.6+A)$ cm$^{-3}$ inside 16 kpc, where $R$
+and $z$ are in kpc and $A$ is the same four-arm modulation as in the gas
+disc. We store the resulting band emissivity in `xray_emissivity`. The
+other gas fields, stellar population and dust columns remain unchanged.
+
+For an input with resolved hot gas, we use $T$, $n_e$ and $n_{\rm HII}$.
+We restrict this approximation to $T\geq10^5$ K. Integrating the optically
+thin free–free emissivity of [Katz & Waxman, arXiv:0706.3485, Eq. A1](https://arxiv.org/abs/0706.3485)
+over 0.5–2 keV with unit Gaunt factor and hydrogen ions gives
+
+$$
+\epsilon_X=1.426\times10^{-27} T^{1/2}n_e n_{\rm HII}
+\left[\exp(-0.5/\theta)-\exp(-2/\theta)\right],
+\qquad \theta=k_{\rm B}T/(1\,{\rm keV}).
+$$
+
+Here $T$ is in kelvin and densities are in cm$^{-3}$. We project the
+cell flux $\epsilon_X V/(4\pi D^2)$ in erg/s/cm² using the gas grid and
+common beam. This intrinsic continuum omits metal lines, compact sources,
+photoelectric absorption and detector response. We only store the
+band-integrated image. No synthetic hot component is added to QUOKKA data.
 
 ## 3. Starlight
 
@@ -261,8 +287,8 @@ colour panels only, we mask pixels where either input is at or below
 $10^{-4}$ of that filter's peak across the plotted views. We round the
 0.2 and 99.8 percentiles of the remaining colours outwards in steps of
 0.1 mag for the colour bar. These display choices leave the FITS values
-and integrated photometry unchanged. The line profiles in the inclination
-comparison are peak-normalised. The individual previews retain absolute units.
+and integrated photometry unchanged. The spectrum figure retains absolute flux densities. Each filter window is
+shown at its sampled wavelengths, leaving the gaps between filters empty.
 
 ## 5. QUOKKA data and validation
 

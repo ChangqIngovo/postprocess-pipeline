@@ -7,8 +7,11 @@ import numpy as np
 
 from . import lines, view
 
+NO_HOT = f"no hot ionised cells (T >= {lines.XRAY_MIN:g} K) or xray_emissivity"
 GROUPS = {"hi": ["hi"], "ha": ["ha"], "visible": ["g", "r", "i"], "nir": ["J", "H", "Ks"]}
-BANDS = sum(GROUPS.values(), [])
+SPECTRAL = sum(GROUPS.values(), [])
+GROUPS["xray"] = ["xray"]  # optional, integrated energy band only
+BANDS = SPECTRAL + ["xray"]
 GAS = ["gas_x", "size", "temp"]
 STARS = ["star_x", "age", "birth_mass", "star_Z"]
 
@@ -92,15 +95,13 @@ def problem(data, fields):
             return f"{name} must be finite and real"
         if name in ("size", "temp", "birth_mass") and np.any(a <= 0):
             return f"{name} must be positive"
-        if name in ("nhi", "ne", "nhii", "star_av", "gas_av") and np.any(a < 0):
+        if name in ("nhi", "ne", "nhii", "star_av", "gas_av", "xray_emissivity") and np.any(a < 0):
             return f"{name} must be non-negative"
     if "age" in fields:
         for name, low, high in [("age", 0, 20000), ("star_Z", 1e-4, 0.05)]:
             values = data[name]
             if np.any((values < low) | (values > high)):
                 return f"{name} outside BC03 range [{low}, {high}]"
-    if "nhii" in fields and not np.any((data["temp"] >= lines.HA_MIN) & (data["temp"] <= lines.HA_MAX)):
-        return "no cells in the H-alpha model range 500–30000 K"
     return ""
 
 
@@ -133,6 +134,15 @@ def assess(data, dust=False, inclination=90):
         stars += ["star_z"]
     hi = problem(data, gas + ["nhi"])
     ha = problem(data, gas + ["nhii", "ne"])
+    if not ha and not np.any((data["temp"] >= lines.HA_MIN) & (data["temp"] <= lines.HA_MAX)):
+        ha = "no cells in the H-alpha model range 500–30000 K"
+    spatial = [name for name in gas if name not in ("temp", "vy", "vz")]
+    if "xray_emissivity" in data:
+        xray = problem(data, spatial + ["xray_emissivity"])
+    else:
+        xray = problem(data, spatial + ["temp", "ne", "nhii"])
+        if not xray and not np.any((data["temp"] >= lines.XRAY_MIN) & (data["ne"] > 0) & (data["nhii"] > 0)):
+            xray = NO_HOT
     light = problem(data, stars)
     if dust:
         issue = _screen(data, inclination)
@@ -142,21 +152,23 @@ def assess(data, dust=False, inclination=90):
         else:
             ha = ha or issue or problem(data, ["gas_x", "gas_av"])
             light = light or issue or problem(data, ["star_x", "star_av"])
-    return {"hi": hi, "ha": ha, "visible": light, "nir": light}
+    return {"hi": hi, "ha": ha, "visible": light, "nir": light, "xray": xray}
 
 
 def choose(request, status):
     """Expand groups, preserve order and reject an invalid request in its entirety."""
-    choices = {**GROUPS, **{b: [b] for b in BANDS}, "all": BANDS}
+    # Preserve all eight spectra on legacy discs that lack hot gas.
+    full = SPECTRAL if status["xray"] == NO_HOT else BANDS
+    choices = {**GROUPS, **{b: [b] for b in BANDS}, "all": full}
     supported = {b: status[group] for group, names in GROUPS.items() for b in names}
     if request == ["auto"]:
         request = [b for b in BANDS if not supported[b]]
     if not request:
-        raise ValueError("no bands selected or available. Use --bands hi ha visible nir, all or auto")
+        raise ValueError("no bands selected or available. Use --bands hi ha visible nir xray, all or auto")
     selected = []
     for key in request:
         if key not in choices:
-            raise ValueError(f"unknown band {key!r}. Choose hi ha visible nir g r i J H Ks, all or auto alone")
+            raise ValueError(f"unknown band {key!r}. Choose hi ha visible nir xray g r i J H Ks, all or auto alone")
         selected.extend(choices[key])
     errors = [f"{g} ({status[g]})" for g in GROUPS if status[g] and set(GROUPS[g]).intersection(selected)]
     if errors:

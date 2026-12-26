@@ -35,12 +35,14 @@ def integral(path):
 
 def test_example():
     """The coarse fixture and the high-resolution observation share one H I mass."""
-    data = inputs.read(EXAMPLES / "disc.npz")
+    folder = EXAMPLES / "data"
+    data = inputs.read(folder / "disc.npz")
     for key, values in demo.galaxy(cell_pc=300).items():
-        assert_allclose(data[key], values, rtol=1e-5, atol=1e-7)
-    folder = EXAMPLES / "observation"
-    for band in inputs.BANDS:
-        total = integral(folder / f"{band}.fits")
+        atol = 0 if key == "xray_emissivity" else 1e-7  # emissivities are much smaller than 1e-7
+        assert_allclose(data[key], values, rtol=1e-5, atol=atol)
+    assert data["xray_emissivity"].max() > 0
+    for band in inputs.SPECTRAL:
+        total = integral(folder / f"i90_{band}.fits")
         if band == "hi":
             mass = 2.356e5 * 10**2 * total  # Jones et al. arXiv:1802.00053, Eq. 1
             assert_allclose(mass, 5e9, rtol=1e-7)
@@ -58,9 +60,10 @@ def test_observe(tmp_path):
     args = ["observe", str(path), "--bands", "hi", "ha", "visible", "nir", "--dust",
             "--stellar-z", "0.02", "--ssp", str(cache), "--out", str(out), "--beam", "1"]
     assert main(args) == 0
-    for band in inputs.BANDS:
+    for band in inputs.SPECTRAL:
         assert integral(out / f"{band}.fits") > 0
-    assert (out / "preview.png").is_file()
+    assert {p.name for p in out.glob("*.png")} == {"spectrum.png", "optical.png", "nir_xray_radio.png"}
+    assert not list(out.glob("*.pdf"))
     assert main(args) == 2  # refuse to overwrite earlier products
 
 
@@ -122,12 +125,12 @@ import sys
 for name in ('astropy', 'scipy', 'dust_extinction', 'speclite', 'matplotlib', 'yt'):
     sys.modules[name] = None
 from postprocess.__main__ import main
-sys.exit(main(['check', 'examples/disc.npz', '--dust']))
+sys.exit(main(['check', 'examples/data/disc.npz', '--dust']))
 """
     result = subprocess.run([sys.executable, "-c", script], cwd=EXAMPLES.parent,
                             capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
-    assert result.stdout.count("fields ready") == 4
+    assert result.stdout.count("fields ready") == len(inputs.GROUPS)
 
 
 def test_missing_dust(tmp_path, gas, monkeypatch, capsys):
@@ -151,5 +154,5 @@ def test_old_python(monkeypatch, capsys):
     import sys
 
     monkeypatch.setattr(sys, "version_info", (3, 6, 8))
-    assert main(["check", "examples/disc.npz"]) == 2
+    assert main(["check", "examples/data/disc.npz"]) == 2
     assert "setup_gadi.sh" in capsys.readouterr().err

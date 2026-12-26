@@ -5,52 +5,32 @@
 #PBS -l wd
 #PBS -j oe
 set -eo pipefail
-# Keep a live copy on the output filesystem while PBS collects the final log.
-root=${OUT_ROOT:-.}
-mkdir -p -- "$root"
-log="$root/mockobs-${PBS_JOBID}.log"
+root=${OUT_ROOT:-examples}
+mkdir -p -- "$root/data"
+log="$root/data/mockobs-${PBS_JOBID}.log"
 : >> "$log"
 exec > >(tee -a -- "$log") 2>&1
 echo "Job $PBS_JOBID    Working directory $PWD    Live log $log"
-# Match setup_gadi.sh and keep the compute node offline.
 module load python3/3.11.7
 unset PYTHONHOME PYTHONPATH VIRTUAL_ENV
 set -u
 export MPLBACKEND=Agg OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
 py=.venv-gadi/bin/python
 if [[ -n "${PLOT_DIR:-}" ]]; then
-    exec "$py" -u -m postprocess plot "$PLOT_DIR"
+    exec "$py" -u -m postprocess plot "$PLOT_DIR" --tag "${PLOT_TAG:-}"
 fi
-# Each inclination shares the same total PBS allocation.
-IFS=: read -ra angles <<< "${INCLINATION:-90}"
-case "${SAMPLE:-disc}" in
-    disc) input=.cache/disc100-s42.npz
-          camera=(--pixel-pc 100 --beam "${BEAM:-5}")
-          # Publish a complete snapshot even if several jobs start together.
-          if [[ ! -f "$input" ]]; then
-              mkdir -p .cache
-              tmp=$(mktemp -d .cache/disc100.XXXXXXXX)
-              trap 'rm -f "$tmp/disc.npz"; rmdir "$tmp"' EXIT
-              "$py" -u -m postprocess demo "$tmp/disc.npz"
-              ln "$tmp/disc.npz" "$input" || [[ -f "$input" ]]
-          fi ;;
-    coarse) input=examples/disc.npz
-            camera=(--beam "${BEAM:-8}") ;;
-    *) echo "WARNING: SAMPLE must be disc or coarse" >&2; exit 2 ;;
-esac
-out="$root/out-$PBS_JOBID"
-echo "Snapshot $input    Output $out"
-# Colon-separated lists keep qsub -v commas available for other variables.
+
+# Colon-separated lists leave commas available for qsub -v.
+IFS=: read -ra angles <<< "${INCLINATION:-0:45:75:90}"
 IFS=: read -ra bands <<< "${BANDS:-all}"
-cubes=()
-if [[ "${CUBE:-}" != off ]]; then
-    # Limit default disk use to the two lines. A custom band list gets its own cubes.
-    if [[ -z "${BANDS:-}" ]]; then
-        CUBE=${CUBE:-hi:ha}
-    fi
-    IFS=: read -ra selected <<< "${CUBE:-all}"
-    cubes=(--cube "${selected[@]}")
+args=(--root "$root" --tag "${PBS_JOBID%%.*}" --sample "${SAMPLE:-disc}")
+if [[ -n "${BEAM:-}" ]]; then
+    args+=(--beam "$BEAM")
 fi
-time "$py" -u -m postprocess observe "$input" --ncores "${PBS_NCPUS:-32}" \
-    --inclination "${angles[@]}" --bands "${bands[@]}" "${cubes[@]}" --dust "${camera[@]}" --sigma 5 \
-    --out "$out"
+if [[ -n "${CUBE:-}" ]]; then
+    IFS=: read -ra cubes <<< "$CUBE"
+    args+=(--cube "${cubes[@]}")
+elif [[ -n "${BANDS:-}" && "$BANDS" != xray && "$BANDS" != all ]]; then
+    args+=(--cube all)
+fi
+time "$py" -u examples/run.py "${args[@]}" --inclination "${angles[@]}" --bands "${bands[@]}"

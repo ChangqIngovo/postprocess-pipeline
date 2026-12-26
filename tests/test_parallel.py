@@ -43,7 +43,9 @@ def test_patch():
     data = patch.patch()
     assert data["size"].size == 96 * 96 * 192
     assert_allclose(data["size"], 0.96)
-    assert not any(inputs.assess(data, dust=True, inclination=45).values())
+    status = inputs.assess(data, dust=True, inclination=45)
+    assert {key for key, issue in status.items() if issue} == {"xray"}
+    assert inputs.choose(["all"], status) == inputs.SPECTRAL
     nh = data["nhi"].astype(float) + data["nhii"]  # neutral and ionised H nuclei
     mass = nh.sum() * (PC * patch.CELL_PC)**3 * MH / MSUN  # hydrogen mass in solar masses
     assert_allclose(mass, 0.74 * 50 * (96 * patch.CELL_PC)**2, rtol=2e-7)
@@ -94,7 +96,8 @@ def test_cli_parallel(tmp_path, monkeypatch):
     for angle in ("i0", "i45", "i75", "i90"):
         config = json.loads((b / angle / "summary.json").read_text())["settings"]
         assert config["workers"] == 8 and config["ncores"] == 32
-        for band in inputs.BANDS:
+        assert not (b / angle / "xray.fits").exists()
+        for band in inputs.SPECTRAL:
             path = Path(angle) / f"{band}.fits"
             with fits.open(a / path) as f, fits.open(b / path) as g:
                 assert_array_equal(f[0].data, g[0].data)

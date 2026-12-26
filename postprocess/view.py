@@ -13,7 +13,7 @@ def direction(inclination):
     return float(np.sin(angle)), float(np.cos(angle))  # rotation in the y–z plane
 
 
-def project(data, inclination, gas, stars):
+def project(data, inclination, gas, stars, velocity=True):
     """Return a shallow copy with sky height in *_z and receding velocity in vy."""
     s, c = direction(inclination)
     sky = data.copy()
@@ -26,7 +26,7 @@ def project(data, inclination, gas, stars):
             if inclination > 0:
                 height += s * np.asarray(data[key + "_z"], dtype=float)  # project onto (0,−c,s)
             sky[key + "_z"] = height
-    if gas:
+    if gas and velocity:
         vlos = c * np.asarray(data["vz"], dtype=float)  # vertical gas motion
         if inclination > 0:
             vlos += s * np.asarray(data["vy"], dtype=float)  # Sofue arXiv:1608.08350, Eq. 30 for circular orbits

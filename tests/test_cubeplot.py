@@ -36,8 +36,8 @@ def test_moments(tmp_path):
         with rc_context(plots.STYLE):
             cubeplot.plot(view)
         assert path.read_bytes() == raw
-        for suffix, magic in (("pdf", b"%PDF-"), ("png", b"\x89PNG")):
-            output = tmp_path / f"moments.{suffix}"
-            assert output.read_bytes().startswith(magic)
-            output.unlink()
+        output = tmp_path / "moments.png"
+        assert output.read_bytes().startswith(b"\x89PNG")
+        assert not (tmp_path / "moments.pdf").exists()
+        output.unlink()
         cube.fill(0)  # zero Hα with undefined velocity moments
