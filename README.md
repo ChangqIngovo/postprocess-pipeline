@@ -224,6 +224,10 @@ stellar light. Hα emission is a separate measurement.
 
 ![Optical continuum, surface brightness and AB colour maps](examples/png/optical.png)
 
+The cyan circles in the face-on and edge-on SDSS RGB panels mark Earth
+at the Sun's position in the mock. Both views rotate about the x axis,
+so the marker stays at (X, h) = (+8.15, 0) kpc. Its size is symbolic.
+
 In the face-on column, compare the inclined central bar in the near-infrared
 maps with the spiral pattern in Hα and H I. The old stellar discs are
 axisymmetric in this model. Only the young stars follow the arms, so the

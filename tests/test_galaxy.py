@@ -5,9 +5,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 from astropy.io import fits
+from matplotlib.figure import Figure
 from numpy.testing import assert_allclose
 
-from postprocess import demo, inputs, lines
+from postprocess import demo, inputs, lines, maps
 from postprocess.__main__ import main
 from postprocess.lines import MH, MSUN, PC
 
@@ -63,6 +64,21 @@ def test_intrinsic_ha():
     data = demo.galaxy(cell_pc=300)
     luminosity = lines.flux(data, "ha", 10).sum() * 4 * np.pi * (1e7 * PC)**2
     assert_allclose(luminosity / 10**41.27, 1.65, rtol=1e-7)  # Kennicutt & Evans, Table 1
+
+
+def test_earth_marker():
+    """Only the two requested Milky Way RGB panels carry a solar-position marker."""
+    folder = Path(__file__).parents[1] / "examples" / "data"
+    for angle, band, mock, marked in [(0, "rgb", True, True), (90, "rgb", True, True),
+                                      (45, "rgb", True, False), (90, "g", True, False),
+                                      (0, "rgb", False, False)]:
+        view = maps.read(folder, f"i{angle}_")
+        if not mock:
+            view.model = ""
+        ax = Figure().subplots()
+        maps.draw(ax, view, band, np.zeros((2, 2, 3)), view.extent, None, None, "1")
+        labels = [t.xy for t in ax.texts if t.get_text() == "Earth"]
+        assert labels == ([(8.15, 0)] if marked else [])
 
 
 def test_unknown_resolution():

@@ -5,9 +5,11 @@ from pathlib import Path
 
 import numpy as np
 from astropy.io import fits
+from matplotlib import patheffects
 from matplotlib.colors import LogNorm, Normalize
 from matplotlib.ticker import AutoMinorLocator, MaxNLocator
 
+from . import demo
 from .inputs import BANDS
 from .photometry import rgb
 
@@ -29,6 +31,7 @@ class View:
     area: float
     prefix: str = ""
     caption: str = ""
+    model: str = ""
 
     def path(self, band):
         """Locate one FITS product in either a flat or a per-view folder."""
@@ -52,7 +55,8 @@ def read(folder, prefix=""):
     arcsec = np.rad2deg(1.0) * 3600 / (1000 * h["DISTMPC"])  # arcsec per projected kpc
     area = abs(h["CDELT1"] * h["CDELT2"]) * arcsec**2  # square arcseconds per pixel
     caption = f"{h['OBJECT']}   ·   {h['DISTMPC']:g} Mpc" if h.get("OBJECT") else ""
-    return View(folder, bands, h.get("INCLIN", 90), tuple(extent), area, prefix, caption)
+    return View(folder, bands, h.get("INCLIN", 90), tuple(extent), area, prefix, caption,
+                h.get("MODEL", ""))
 
 
 def caption(views):
@@ -116,6 +120,17 @@ def scale(ax, width):
             fontsize=9, bbox=dict(facecolor="black", edgecolor="none", alpha=0.5, pad=0.5))
 
 
+def earth(ax):
+    """Mark the Sun as a proxy for Earth at the resolution of the Milky Way mock."""
+    xy = (demo.R_SUN, 0)  # The inclination rotates about +x, leaving the Sun on the midplane.
+    colour = "#6defff"
+    outline = [patheffects.withStroke(linewidth=2.3, foreground="black")]
+    ax.plot(*xy, marker="o", ms=6.5, mfc="none", mec=colour, mew=1.2, path_effects=outline)
+    ax.annotate("Earth", xy, xytext=(0.81, 0.72), textcoords="axes fraction",
+                ha="center", va="bottom", color=colour, fontsize=10, path_effects=outline,
+                arrowprops=dict(arrowstyle="-", lw=0.9, color=colour, shrinkB=4.5))
+
+
 def draw(ax, view, band, pixels, limits, palette, norm, tag):
     """Locate a map on the sky with labelled physical ticks and a panel ID."""
     im = ax.imshow(pixels, origin="lower", extent=view.extent, cmap=palette, norm=norm,
@@ -135,4 +150,6 @@ def draw(ax, view, band, pixels, limits, palette, norm, tag):
             ha="left", va="top", color="white", fontsize=10,
             bbox=dict(facecolor="black", alpha=0.63, edgecolor="none", pad=0.8))
     scale(ax, limits[1] - limits[0])
+    if band == "rgb" and view.model == demo.MODEL and view.angle in (0, 90):
+        earth(ax)
     return im

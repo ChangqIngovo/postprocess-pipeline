@@ -13,11 +13,12 @@ RETURN = 0.41  # Chabrier instantaneous recycling, Madau & Dickinson arXiv:1403.
 BAR = np.deg2rad(30)  # from the Sun–centre axis, Wegg et al. arXiv:1504.01401
 HALF_BAR = 5.0  # kpc, same reference
 MODEL = "milky-way-v1"
+R_SUN = 8.15  # kpc along +x, Reid et al. arXiv:1910.03357, Table 3
 
 
 def rotation(r):
     """Interpolate the Milky Way circular-speed fit in km/s, with a stationary centre."""
-    radius = [0, 0.25, 0.5, 1, 2, 3, 4, 5, 6, 7, 8, 8.15, 9, 10, 12, 14, 16]
+    radius = [0, 0.25, 0.5, 1, 2, 3, 4, 5, 6, 7, 8, R_SUN, 9, 10, 12, 14, 16]
     speed = [0, 50.73, 77.36, 116.96, 170.76, 203.80, 222.79, 232.46, 236.41,
              237.14, 236.23, 236, 234.63, 232.86, 229.65, 227.30, 225.70]
     return np.interp(r, radius, speed)  # Reid et al. arXiv:1910.03357, Tables 3–4
@@ -28,7 +29,7 @@ def arms(r, beta):
     pitch = np.deg2rad(10)  # mean pitch, Reid et al. arXiv:1910.03357, §3
     phase = beta - BAR + np.log(r / HALF_BAR) / np.tan(pitch)  # log spirals, Reid et al. §3
     delta = (phase + np.pi / 4) % (np.pi / 2) - np.pi / 4  # nearest of four ridges
-    width = 0.336 + 0.036 * (r - 8.15)  # kpc, Reid et al. Fig. 4
+    width = 0.336 + 0.036 * (r - R_SUN)  # kpc, Reid et al. Fig. 4
     offset = r * delta * np.sin(pitch)  # approximate perpendicular separation, kpc
     main = np.exp(-0.5 * (offset / width)**2) * np.clip((r - 3.6) / 1.4, 0, 1)
     # Gaussian arms taper inward to the bar, a geometric approximation.
