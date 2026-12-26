@@ -209,6 +209,38 @@ redshift of zero. We omit stellar Doppler shifts, gas lines in the broadband
 filters and dust emission. The spectrum in each file precedes filter weighting.
 Applying its filter reproduces the total flux density in the corresponding image.
 
+### DiskGalaxy particles
+
+We use the [QUOKKA stages](https://github.com/quokka-astro/quokka/blob/ee7e2ed807e8f7ff9354918d82c668881687a2c3/src/particles/particle_types.hpp#L221-L255)
+of `StochasticStellarPop_particles`. Both modes exclude removed particles
+(4) and the initial mixture of old stars and dark matter. `NEWSTARS` and
+`STARMODE` record this selection. The user supplies one stellar Z.
+
+**Ensemble.** Particles from a [single event](https://github.com/quokka-astro/quokka/blob/ee7e2ed807e8f7ff9354918d82c668881687a2c3/src/particles/particle_creation.hpp#L555-L695)
+share a birth time and position. We sum their initial masses once, including
+supernova remnants (2). We distribute this mass among the event's low-mass
+composites (3) in proportion to their initial masses and apply the full SSP
+at their current positions. This approximates the mean light of a population
+and loses the motion and sampling noise of individual massive stars.
+BC03 uses Chabrier (2003) over 0.1–100 M☉.
+
+**Resolved.** Stages 0 and 1 contribute a single spectrum at their current
+position while the snapshot time is below `death_time`. Remnants contribute
+no stellar light. We interpolate the single-star luminosity $L_\lambda$
+linearly in initial mass and use the same age and Z coordinates as above.
+For each composite of initial mass $M_c$ we use
+
+$$
+L_{\lambda,c} = M_c
+\frac{\int_{0.08}^{m_{\rm split}} L_\lambda(m,t,Z)\,\xi(m)\,d\ln m}
+     {\int_{0.08}^{m_{\rm split}} m\,\xi(m)\,d\ln m}.
+$$
+
+Here $\xi=dN/d\ln m$ follows [QUOKKA's Chabrier (2005) system IMF](https://github.com/quokka-astro/quokka/blob/ee7e2ed807e8f7ff9354918d82c668881687a2c3/src/particles/chabrier_imf.hpp#L37-L53)
+over 0.08–120 M☉. The lognormal below 1 M☉ joins a continuous $m^{-1.35}$
+tail. The default split at 9 M☉ puts 20.55% of the expected birth mass
+in individual stars. The calculation uses the actual sampled masses.
+
 ## 4. Dust and imaging
 
 With dust enabled, we attenuate each star and each Hα-emitting cell separately

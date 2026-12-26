@@ -52,7 +52,15 @@ def write(path, band, pixels, edges, axis, density, response, args):
         h["DV"] = (args.dv, "Channel width in km/s")
         h["LSFSIG"] = (args.sigma, "Instrumental sigma in km/s")
     else:
-        h["SSP"] = "BC03 Padova94 Chabrier"
+        h["SSP"] = args.library
+        if args.profile == "disk":
+            h["STARMODE"] = args.stellar_mode
+            h["NEWSTARS"] = (True, "Only stars formed during the run")
+        if args.stellar_mode == "resolved":
+            h["IMF"] = "Chabrier 2005 system"
+            h["IMFMIN"] = (0.08, "Minimum stellar mass in Msun")
+            h["IMFMAX"] = (120., "Maximum stellar mass in Msun")
+            h["MINDIV"] = (args.individual_mass, "Single-star threshold in Msun")
     name, unit = ("VELOCITY", "km s-1") if line else ("WAVELENGTH", "Angstrom")
     columns = [fits.Column(name=name, unit=unit, format="D", array=axis),
                fits.Column(name="FLUX", unit=spec_unit, format="D", array=density)]

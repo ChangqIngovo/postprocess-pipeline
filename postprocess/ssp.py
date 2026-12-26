@@ -51,7 +51,7 @@ def build(archive, output):
 
     metals = sorted(models)
     sed = np.stack([models[z] for z in metals])
-    np.savez_compressed(output, age=age, Z=metals, wave=wave, sed=sed)
+    np.savez_compressed(output, age=age, Z=metals, wave=wave, sed=sed, library="BC03 Padova94 Chabrier")
 
 
 def prepare(output, archive=None):

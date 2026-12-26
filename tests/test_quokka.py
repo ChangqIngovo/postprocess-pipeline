@@ -9,7 +9,7 @@ from postprocess.quokka import load
 pytest.importorskip("yt", minversion="4.4.4")
 
 
-def plot(path, eos="multigamma", refine=False, momentum="yz"):
+def plot(path, eos="multigamma", refine=False, momentum="yz", time=1):
     """Write a 2³ grid with selected momenta and optional single-cell refinement."""
     fields = {
         "gasDensity": 5.021319e-24,
@@ -35,7 +35,7 @@ def plot(path, eos="multigamma", refine=False, momentum="yz"):
     width = [pc, pc / 2] if refine else [pc]
     bounds = box + (" ((0,0,0) (3,3,3) (0,0,0))" if refine else "")
     lines = [
-        "HyperCLaw-V1.1", str(n), *fields, "3", str(u.Myr.to(u.s)), str(len(width) - 1),
+        "HyperCLaw-V1.1", str(n), *fields, "3", str(time * u.Myr.to(u.s)), str(len(width) - 1),
         "0 0 0", f"{2*pc} {2*pc} {2*pc}", "2" if refine else "", bounds,
         "0 0" if refine else "0", *(f"{d} {d} {d}" for d in width), "0", "0",
     ]
@@ -98,8 +98,87 @@ def test_missing_momentum(tmp_path, momentum):
         np.testing.assert_allclose(data[f"v{axis}"], 10 if axis == "y" else -5)
 
 
-def test_stars(tmp_path):
-    """DiskGalaxy ignores the gas scalars and uses only the tagged population."""
+def stellar_plot(path, stages=(3, 3, 1, 2, 0, 4, 3, 0, 1)):
+    """Two birth sites, split low-mass particles and drifting massive stars."""
+    plot(path, "tabulated", time=30)
+    stars = path / "StochasticStellarPop_particles"
+    (stars / "Level_0").mkdir(parents=True)
+    names = ("mass vx vy vz birth_time death_time birth_x birth_y birth_z "
+             "death_x death_y death_z death_density mass_at_birth luminosity_0").split()
+    header = ["Version_Two_Dot_One_double", "3", str(len(names)), *names,
+              "1", "evolution_stage", "1", "9", "10", "0", "1", "0 9 0"]
+    (stars / "Header").write_text("\n".join(header) + "\n")
+    ids = np.array([[i, 0, stage] for i, stage in enumerate(stages, 1)], dtype="<i4")
+    fields = np.zeros((9, 3 + len(names)), dtype="<f8")
+    pc, myr = u.pc.to(u.cm), u.Myr.to(u.s)
+    fields[:, :3] = pc
+    fields[:, 0] = np.arange(1, 10) * 0.2 * pc
+    fields[:, 3 + names.index("birth_x")] = np.repeat([0.5, 1.5], [6, 3]) * pc
+    fields[:, 3 + names.index("birth_time")] = 5 * myr
+    fields[:, 3 + names.index("death_time")] = np.array([0, 0, 35, 15, 10, 0, 0, 31, 30]) * myr
+    fields[:, 3 + names.index("mass_at_birth")] = np.array([20, 40, 10, 20, 30, 80, 15, 12, 15]) * 1.9884e33
+    (stars / "Level_0/DATA_00000").write_bytes(ids.tobytes() + fields.tobytes())
+
+
+def test_ensemble(tmp_path):
+    """Include the birth mass of a remnant once, at its event's composite positions."""
+    stellar_plot(tmp_path)
+    data = load(tmp_path, "disk")
+    np.testing.assert_allclose(data["star_x"], [0.0002, 0.0004, 0.0014])
+    np.testing.assert_allclose(data["age"], 25)
+    np.testing.assert_allclose(data["birth_mass"], [40, 80, 42])
+
+
+def test_resolved(tmp_path):
+    """Only luminous singles and low-mass composites contribute at their own positions."""
+    stellar_plot(tmp_path)
+    data = load(tmp_path, "disk", "resolved")
+    np.testing.assert_array_equal(data["star_id"], [1, 2, 3, 7, 8])
+    np.testing.assert_array_equal(data["star_cpu"], 0)
+    np.testing.assert_array_equal(data["evolution_stage"], [3, 3, 1, 3, 0])
+    np.testing.assert_array_equal(data["is_single"], [False, False, True, False, True])
+    np.testing.assert_allclose(data["birth_mass"], [20, 40, 10, 15, 12])
+    np.testing.assert_allclose(data["star_x"], [0.0002, 0.0004, 0.0006, 0.0014, 0.0016])
+
+
+def test_incomplete_event(tmp_path):
+    """A spatial cut can leave massive stars without a population tracer."""
+    stellar_plot(tmp_path, (3, 3, 1, 2, 0, 4, 4, 0, 1))
+    with pytest.raises(ValueError, match="incomplete birth event"):
+        load(tmp_path, "disk")
+
+
+@pytest.mark.parametrize("mode", ["ensemble", "resolved"])
+def test_stellar_cube(tmp_path, monkeypatch, mode):
+    """A mock Lλ = M spectrum counts each luminous mass exactly once."""
+    from astropy.io import fits
+    from postprocess import plots, stars
+    from postprocess.__main__ import main
+
+    stellar_plot(tmp_path)
+    monkeypatch.setattr(plots, "plot", lambda folder: None)
+    grid = dict(age=[0, 50], Z=[0.01, 0.03], wave=[3400, 25000], sed=np.ones((2, 2, 2)))
+    if mode == "resolved":
+        mass = np.array([0.08, 1., 9., 120.])
+        grid["mass"] = mass
+        grid["sed"] = grid["sed"][:, :, None, :] * mass[:, None]
+    ssp = tmp_path / "tracks.npz"
+    np.savez(ssp, **grid)
+    out = tmp_path / "obs"
+    args = [str(tmp_path), "--profile", "disk", "--stellar-mode", mode, "--stellar-z", "0.02", "--ssp", str(ssp)]
+    assert main(["check", *args]) == 0
+    assert main(["observe", *args, "--bands", "g", "--cube", "--pixel-pc", "0.1", "--out", str(out)]) == 0
+    with fits.open(out / "g_cube.fits") as f:
+        h = f[0].header
+        assert h["STARMODE"] == mode and h["NEWSTARS"] and h["SSP"] == ssp.name
+        count = 97 if mode == "resolved" else 162
+        expected = count * stars.LSUN / (4 * np.pi * (10 * u.Mpc.to(u.cm))**2)
+        np.testing.assert_allclose(f[0].data.sum(axis=(1, 2)), expected, rtol=1e-6, atol=0)
+        assert np.count_nonzero(f[0].data[0]) == (5 if mode == "resolved" else 3)
+
+
+def test_missing_stage(tmp_path):
+    """A birth mass alone cannot distinguish a remnant from a population."""
     plot(tmp_path, "tabulated")
     stars = tmp_path / "StochasticStellarPop_particles"
     (stars / "Level_0").mkdir(parents=True)
@@ -108,11 +187,8 @@ def test_stars(tmp_path):
     )
     values = [u.pc.to(u.cm)] * 3 + [u.Msun.to(u.g), 0.25 * u.Myr.to(u.s)]
     np.asarray(values, dtype="<f8").tofile(stars / "Level_0/DATA_00000")
-    data = load(tmp_path, "disk")
-    assert set(data) == {"star_x", "star_y", "star_z", "age", "birth_mass"}
-    np.testing.assert_allclose(data["star_x"], [0.001])
-    np.testing.assert_allclose(data["age"], [0.75])
-    np.testing.assert_allclose(data["birth_mass"], [1])
+    with pytest.raises(ValueError, match="evolution_stage"):
+        load(tmp_path, "disk")
 
 
 def test_profile(tmp_path):

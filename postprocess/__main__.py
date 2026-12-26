@@ -44,6 +44,9 @@ def parse(argv):
                          metavar="DEG", help="inclinations in degrees, 0 face-on to 90 edge-on (default)")
         cmd.add_argument("--profile", choices=["npz", "disk", "dtype3d"], default="npz")
         cmd.add_argument("--stellar-z", type=float, help="assumed stellar metal mass fraction if absent")
+        cmd.add_argument("--stellar-mode", choices=["ensemble", "resolved"], default="ensemble",
+                         help="DiskGalaxy birth populations or individual stars and low-mass composites")
+        cmd.add_argument("--individual-mass", type=float, default=9., help="QUOKKA single-star threshold in Msun")
         cmd.add_argument("--dust", action="store_true", help="use foreground extinction for H-alpha and starlight")
         cmd.add_argument("--ssp", type=Path, default=CACHE)
     obs.add_argument("--bands", nargs="+", help="hi ha visible nir g r i J H Ks xray, all or auto")
@@ -180,7 +183,9 @@ def run(args):
 
     if args.action == "observe":
         parallel.check_cores(args.ncores)
-    data = inputs.read(args.file, args.profile, args.stellar_z)
+    if args.stellar_mode == "resolved" and args.profile != "disk":
+        raise ValueError("--stellar-mode resolved requires --profile disk")
+    data = inputs.read(args.file, args.profile, args.stellar_z, args.stellar_mode)
     if "model" in data:
         from . import demo
         if data["model"].size == 1 and data["model"].item() == demo.MODEL:
@@ -188,7 +193,7 @@ def run(args):
             args.model = demo.MODEL
             print(f"Target    {args.target}")
     if args.profile == "disk":
-        print("DiskGalaxy includes stars formed during the run only.")
+        print(f"DiskGalaxy    {args.stellar_mode}, stars formed during the run only")
     if args.stellar_z is not None:
         print(f"Assuming a uniform stellar metal mass fraction of {args.stellar_z:g}")
     angles = list(dict.fromkeys(args.inclination))
@@ -201,7 +206,12 @@ def run(args):
             if reason and not common[group]:
                 common[group] = reason if reason == inputs.NO_HOT else f"{angle:g} deg, {reason}"
     if args.action == "check":
-        if not args.ssp.is_file() and not common["visible"]:
+        if args.stellar_mode == "resolved" and not common["visible"]:
+            from . import stars
+
+            grid = stars.load(args.ssp, args.individual_mass)
+            stars._sources(data, grid, 1., False)
+        elif not args.ssp.is_file() and not common["visible"]:
             print("Stellar templates absent. Run 'python -m postprocess prepare' before observing stars.")
         if all(common.values()):
             raise ValueError("no supported bands common to these views")
@@ -235,9 +245,9 @@ def run(args):
 
     grid = None
     if any(b in stars.FILTERS for b in bands):
-        if not args.ssp.is_file():
-            raise ValueError("missing stellar templates. Run 'python -m postprocess prepare' or set --ssp")
-        grid = stars.load(args.ssp)  # one shared, read-only SSP library for all views
+        cut = args.individual_mass if args.stellar_mode == "resolved" else None
+        grid = stars.load(args.ssp, cut)
+        args.library = grid["library"]
 
     views = min(len(angles), args.ncores, 4)  # bound simultaneous projected grids
     workers = args.ncores // views  # split a single budget across the active views

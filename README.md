@@ -360,6 +360,31 @@ particle layouts, including two levels of refinement. A production galaxy
 snapshot has yet to be tested. For a different network, map verified fields
 to the NPZ schema or add a reader in [quokka.py](postprocess/quokka.py).
 
+### DiskGalaxy starlight
+
+The default `--stellar-mode ensemble` assigns each birth event's full SSP
+to its low-mass composites. Use it for mean population light. It requires
+the complete event, including birth coordinates and evolution stages.
+The BC03 cache from `prepare` works in this mode.
+
+Use `--stellar-mode resolved` to follow individual stars. Match
+`--individual-mass` to QUOKKA's `particles.min_mass_individual_stars`
+(default 9 M☉). This mode requires a separate isochrone library.
+
+~~~bash
+python -m postprocess observe /path/to/plt00100 --profile disk --stellar-z 0.02 \
+    --stellar-mode resolved --individual-mass 9 --ssp isochrones.npz \
+    --bands g Ks --cube --out out-resolved
+~~~
+
+Supply increasing NPZ axes `Z` (mass fraction), `age` (Myr), `mass`
+(initial M☉, covering 0.08–120) and `wave` (Å). Store
+`sed[Z, age, mass, wave]` in L☉/Å **per star**, including zero light
+after the end of a track. Sample turnoffs and the mass split finely.
+An optional scalar string `library` identifies the spectra in FITS.
+An integrated BC03 SSP lacks the mass axis. See the
+[IMF and particle conventions](MODEL.md#diskgalaxy-particles).
+
 ## Read the products
 
 Every FITS map has a primary image indexed as `[sky height, x]`.

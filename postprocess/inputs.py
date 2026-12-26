@@ -64,7 +64,7 @@ def _npz(path):
         return {k: f[k] for k in f.files}
 
 
-def read(path, profile="npz", stellar_z=None):
+def read(path, profile="npz", stellar_z=None, stellar_mode="ensemble"):
     """Load physical arrays. A supplied stellar metallicity may fill a missing field."""
     if profile == "npz":
         path = Path(path)
@@ -74,7 +74,7 @@ def read(path, profile="npz", stellar_z=None):
     else:
         from . import quokka
 
-        data = quokka.load(path, profile)
+        data = quokka.load(path, profile, stellar_mode)
     if stellar_z is not None:
         if "star_Z" in data or "age" not in data:
             raise ValueError("--stellar-z requires stellar ages and no existing star_Z")
@@ -97,7 +97,7 @@ def problem(data, fields):
             return f"{name} must be positive"
         if name in ("nhi", "ne", "nhii", "star_av", "gas_av", "xray_emissivity") and np.any(a < 0):
             return f"{name} must be non-negative"
-    if "age" in fields:
+    if "age" in fields and "is_single" not in data:
         for name, low, high in [("age", 0, 20000), ("star_Z", 1e-4, 0.05)]:
             values = data[name]
             if np.any((values < low) | (values > high)):
