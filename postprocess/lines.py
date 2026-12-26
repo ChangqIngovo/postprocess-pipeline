@@ -1,0 +1,80 @@
+"""Local, optically thin hydrogen lines from cubic gas cells."""
+
+import numpy as np
+from scipy.special import ndtr
+
+PC = 3.085677581491367e18  # cm
+MSUN = 1.98841e33  # g
+MH = 1.673773e-24  # g per H atom, QUOKKA thermophotochemistry_handwritten/network.hpp
+KB = 1.380649e-16  # erg/K
+PLANCK = 6.62607015e-27  # erg s
+HA_MIN, HA_MAX = 500.0, 30_000.0  # K, our warm-gas selection
+
+
+def _temperature(data):
+    """Read kinetic temperatures in K without clipping invalid cells."""
+    temp = np.asarray(data["temp"], dtype=float)
+    if not np.isfinite(temp).all() or np.any(temp <= 0):
+        raise ValueError("Gas temperatures must be finite and positive.")
+    return temp
+
+
+def flux(data, band, distance):
+    """Return each cell's integrated flux at distance in Mpc.
+
+    H I is in Jy km/s. Hα is in erg/s/cm² and includes only case B
+    recombination at 500–30,000 K. Other cells contribute zero Hα.
+    Number densities are in cm⁻³ and cell side lengths in pc.
+    """
+    if not np.isfinite(distance) or distance <= 0:
+        raise ValueError("Distance must be finite and positive.")
+    volume = (np.asarray(data["size"], dtype=float) * PC) ** 3  # cm³ per cube
+    if band == "hi":
+        mass = data["nhi"] * volume * MH / MSUN  # H I only, in solar masses
+        return mass / (2.356e5 * distance**2)  # Jones et al. arXiv:1802.00053, Eq. 1
+    if band != "ha":
+        raise ValueError("The line band must be 'hi' or 'ha'.")
+
+    temp = _temperature(data)
+    warm = (temp >= HA_MIN) & (temp <= HA_MAX)  # model cut to avoid extrapolation
+    t4 = temp[warm] / 1e4  # Huang et al. arXiv:2511.05056, Eq. 1
+    alpha = np.zeros_like(temp)
+    alpha[warm] = 1.17e-13 * t4 ** (-0.942 - 0.031 * np.log(t4))
+    # Case B coefficient in cm³/s, Huang et al. arXiv:2511.05056, Eq. 1.
+    luminosity = alpha * PLANCK * 457e12 * data["ne"] * data["nhii"] * volume
+    # Volume-integrated erg/s at 457 THz, Huang et al. arXiv:2511.05056, Eq. 5.
+    area = 4 * np.pi * (distance * 1e6 * PC) ** 2  # cm² at the observer
+    return luminosity / area  # Bromm & Yoshida arXiv:1102.4638, Eq. 5 integrated over ν
+
+
+def profile(data, weights, edges, sigma_inst=0.0):
+    """Average the summed profile in each velocity channel, per km/s.
+
+    Velocities, channel edges and instrumental Gaussian sigma are in km/s.
+    Flux outside the chosen window is lost. We omit Hα fine structure.
+    """
+    edges = np.asarray(edges, dtype=float)
+    if edges.ndim != 1 or edges.size < 2 or not np.isfinite(edges).all():
+        raise ValueError("Supply at least two finite velocity edges.")
+    width = np.diff(edges)  # km/s, including unequal channels
+    if np.any(width <= 0) or not np.isfinite(sigma_inst) or sigma_inst < 0:
+        raise ValueError("Use increasing edges and finite, non-negative sigma.")
+
+    temp = _temperature(data)
+    velocity = np.asarray(data["vy"], dtype=float)
+    weights = np.asarray(weights, dtype=float)
+    if weights.ndim != 1 or not (velocity.shape == weights.shape == temp.shape):
+        raise ValueError("Supply one velocity, temperature and weight per cell.")
+    if not np.isfinite(velocity).all() or not np.isfinite(weights).all():
+        raise ValueError("Velocities and weights must be finite.")
+
+    thermal = np.sqrt(KB * temp / MH) / 1e5  # km/s, Ma et al. arXiv:2601.22656, §3.3
+    sigma = np.hypot(thermal, sigma_inst)  # Ma et al. arXiv:2601.22656, §3.4
+    total = np.zeros_like(width)
+    step = max(1, 1_000_000 // edges.size)  # limit each cell-by-edge array to ~8 MB
+    for start in range(0, weights.size, step):
+        cells = slice(start, start + step)
+        z = (edges - velocity[cells, None]) / sigma[cells, None]  # in Gaussian σ
+        fraction = np.diff(ndtr(z), axis=1)  # Cappellari arXiv:1607.08538, Eq. 28
+        total += np.sum(weights[cells, None] * fraction, axis=0)  # sum over cells
+    return total / width  # mean flux density per km/s

@@ -1,0 +1,144 @@
+# From the simulation to the observer
+
+The comparison fixes the distance, viewing direction and spatial grid.
+Gas cells set the line emission. The ages, birth masses and metallicities
+of stellar populations set the continuum. This separation lets us test each
+measurement against the integrated spectrum of exactly the same sources.
+
+## 1. A controlled disc
+
+[demo.py](postprocess/demo.py) generates a 33.6 × 33.6 × 4.2 kpc grid.
+We adopt a radial gas profile with a central depression and a squared
+hyperbolic secant vertical profile following [McMillan, arXiv:1608.00971,
+Eq. 4](https://arxiv.org/abs/1608.00971). Four logarithmic spiral arms with
+a pitch angle of 13 degrees modulate the disc, motivated by
+[Reid et al., arXiv:1910.03357](https://arxiv.org/abs/1910.03357).
+We impose a flat outer rotation speed of 220 km/s and add random bulk
+motions with a dispersion of 7 km/s. The two peaks in the H I spectrum
+trace the approaching and receding sides of the disc.
+
+We prescribe the neutral and ionised densities separately. We place the
+young stars preferentially where the ionised density is high. The old and
+young populations have birth masses of 4.98 × 10¹⁰ and 2 × 10⁸ solar masses,
+respectively. Their joint distribution is a test input. The sample does
+not solve for the ionisation balance or conserve ionising photons.
+
+## 2. Gas emission
+
+[lines.py](postprocess/lines.py) treats every retained cell as a uniform cube.
+For a cell of volume $V$ the optically thin 21 cm weights are
+
+$$
+M_{\rm HI}=m_{\rm H}n_{\rm HI}V,\qquad
+\frac{\int S_v\,dv}{\mathrm{Jy\,km\,s^{-1}}}
+=\frac{M_{\rm HI}/M_\odot}{2.356\times10^5(D/\mathrm{Mpc})^2}.
+$$
+
+We use the local limit of [Jones et al., arXiv:1802.00053, Eq. 1](https://arxiv.org/abs/1802.00053).
+Only the atomic hydrogen mass enters. Self-absorption can reduce the observed
+flux along dense, edge-on sightlines. This approximation neglects that effect.
+
+For Hα we adopt the Case B recombination coefficient used by
+[Huang, Vijayan & Krumholz, arXiv:2511.05056, Eqs. 1 and 5](https://arxiv.org/abs/2511.05056).
+
+$$
+\alpha_{\rm H\alpha}^{\rm eff}=1.17\times10^{-13}
+T_4^{-0.942-0.031\ln T_4}\ \mathrm{cm^3\,s^{-1}},\qquad
+F_{\rm H\alpha}=\frac{h\nu_{\rm H\alpha}\alpha_{\rm H\alpha}^{\rm eff} n_e n_{\rm HII}V}{4\pi D^2}.
+$$
+
+Here $T_4=T/(10^4\ \mathrm K)$ and $\nu_{\rm H\alpha}=457$ THz.
+We select gas at 500–30,000 K and record the excluded cell count.
+This is our temperature cut. We omit collisional excitation, fine structure
+and unresolved clumping. The emissivity depends on the product of the two
+number densities and can therefore depend strongly on spatial resolution.
+
+The centre of each Gaussian line is the cell velocity along +y. The variance is
+
+$$
+\sigma_v^2=k_{\rm B}T/m_{\rm H}+\sigma_{\rm inst}^2.
+$$
+
+See [Ma et al., arXiv:2601.22656, §§3.3–3.4](https://arxiv.org/abs/2601.22656).
+We integrate the Gaussian between channel boundaries using the difference
+of cumulative probabilities, following the pixel integration described by
+[Cappellari, arXiv:1607.08538, Eq. 28](https://arxiv.org/abs/1607.08538).
+Each line has a symmetric velocity window covering at least eight dispersions
+beyond all emitting cells. Summing the channel means times the channel width
+recovers the map integral.
+
+## 3. Starlight
+
+[ssp.py](postprocess/ssp.py) reads the original [Bruzual & Charlot,
+astro-ph/0309134](https://arxiv.org/abs/astro-ph/0309134) SSPs. We follow the
+Padova 1994 and Chabrier IMF choice of [Somerville et al., arXiv:2102.00108,
+p. 5](https://arxiv.org/abs/2102.00108). We retain six absolute metal mass
+fractions from 0.0001 to 0.05, 221 ages from 0 to 20,000 Myr and 6147
+wavelength samples from 3400 to 25,000 Å. The [GALAXEV manual](https://www.bruzual.org/bc03/doc/bc03.pdf)
+specifies the bolometric solar luminosity of 3.826 × 10³³ erg/s used in the model.
+Near-infrared templates have coarser spectral resolution than the optical templates.
+
+For each source, [stars.py](postprocess/stars.py) interpolates the luminosity
+density per unit initial mass in log age and log Z. The first age interval
+uses linear age to retain newly formed stars. We calculate
+
+$$
+f_\lambda(\lambda)=\frac{1}{4\pi D^2}
+\sum_j M_{{\rm birth},j}\,\ell_\lambda(t_j,Z_j)\,10^{-0.4 A_{\lambda,j}}.
+$$
+
+The spectral flux density and extinction conventions follow [Hogg,
+arXiv:2206.00989, Eqs. 23 and 31–32](https://arxiv.org/abs/2206.00989).
+We use the photon-counting AB response of the [speclite filters](https://speclite.readthedocs.io/en/latest/filters.html)
+and multiply AB maggies by 3631 Jy. These are stellar spectra at the systemic
+redshift of zero. We omit stellar Doppler shifts, gas lines in the broadband
+filters and dust emission. The spectrum in each file precedes filter weighting.
+Applying its filter reproduces the total flux density in the corresponding image.
+
+## 4. Dust and imaging
+
+With dust enabled, we attenuate each star and each Hα-emitting cell separately
+using the Cardelli, Clayton & Mathis (1989) curve at $R_V=3.1$, also given in
+[Ksoll et al., arXiv:2007.08391, Eq. 3](https://arxiv.org/abs/2007.08391).
+The synthetic disc estimates $A_V=N_{\rm H}/(2.21\times10^{21}\ \mathrm{cm}^{-2})$
+in magnitudes from the foreground column up to the source, using
+[Güver & Özel, arXiv:0903.2057, Eq. 1](https://arxiv.org/abs/0903.2057).
+Real inputs must supply the corresponding per-source extinction. We ignore
+scattered light entering the beam. The effect on H I is set to zero.
+
+[image.py](postprocess/image.py) divides a gas cell's flux between pixels
+according to their geometric overlap with its projected square. Stars enter
+as point sources. A common circular Gaussian PSF can then smooth all maps.
+The grid extends by five beam dispersions on each side.
+
+| Option | Default | Interpretation |
+|---|---:|---|
+| --distance | 10 | Distance in Mpc |
+| --pixel-pc | automatic | About 320 pixels along the long axis, at least two per nonzero FWHM |
+| --beam | 0 | Spatial FWHM in arcseconds |
+| --dv | 5 | Velocity channel width in km/s |
+| --sigma | 0 | Instrumental line dispersion in km/s |
+| --dust | off | Foreground extinction for Hα and starlight |
+
+The products are noise-free. They contain the spatially integrated spectrum
+and the band-integrated image, with no per-pixel spectral cube. Maps store
+flux per pixel. The spatial PSF conserves total flux within the padded field.
+
+## 5. QUOKKA data and validation
+
+The AMR and particle conventions follow [Wibking & Krumholz, arXiv:2110.01792](https://arxiv.org/abs/2110.01792)
+and [He et al., arXiv:2509.18261](https://arxiv.org/abs/2509.18261).
+For DTypeFront3D, [Watt et al., arXiv:2612.10490](https://arxiv.org/abs/2612.10490)
+provides the photochemistry context. The scalar order and species masses come
+from the pinned [network implementation](https://github.com/quokka-astro/quokka/blob/ee7e2ed807e8f7ff9354918d82c668881687a2c3/src/networks/thermophotochemistry_handwritten/network.hpp).
+We divide each species mass density by its particle mass. All three species
+have an adiabatic index of 5/3 in this test. We use the internal energy and
+the total particle number density to recover the kinetic temperature.
+
+[Tests](tests) include a single recombining cell, a flat 1 Jy reference
+spectrum, a coarse cell split into eight children and a synthetic AMReX
+plotfile with overlapping refinement levels. The final check reopens all
+eight FITS files, verifies checksums and compares the flux from each image
+with the independently integrated spectrum at a relative tolerance of 10⁻⁸.
+These comparisons test numerical consistency. The amplitudes of the imposed
+H II distribution and dust column remain assumptions of the example.

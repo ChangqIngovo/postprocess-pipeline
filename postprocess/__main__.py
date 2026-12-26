@@ -1,0 +1,167 @@
+"""Select supported bands and make an edge-on observation."""
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from zipfile import BadZipFile
+
+import numpy as np
+
+from . import demo, image, inputs, lines, output, ssp, stars
+
+CACHE = Path(".cache/bc03.npz")
+
+
+class Parser(argparse.ArgumentParser):
+    """Send bad command-line arguments through the same warning path as bad data."""
+
+    def error(self, message):
+        """Stop before any files are created."""
+        raise ValueError(message)
+
+
+def parse(argv):
+    """Keep sample generation, SSP preparation, inspection and observation independent."""
+    parser = Parser(prog="postprocess", description=__doc__)
+    cmds = parser.add_subparsers(dest="action", required=True)
+    sample = cmds.add_parser("demo", help="generate a synthetic spiral disc")
+    sample.add_argument("file", type=Path)
+    sample.add_argument("--seed", type=int, default=42)
+    prep = cmds.add_parser("prepare", help="cache the BC03 stellar templates")
+    prep.add_argument("--archive", type=Path, help="local BC03 tar.gz for offline use")
+    prep.add_argument("--ssp", type=Path, default=CACHE)
+    check = cmds.add_parser("check", help="list bands allowed by the input fields")
+    obs = cmds.add_parser("observe", help="write FITS maps and integrated spectra")
+    for cmd in (check, obs):
+        cmd.add_argument("file", type=Path)
+        cmd.add_argument("--profile", choices=["npz", "disk", "dtype3d"], default="npz")
+        cmd.add_argument("--stellar-z", type=float, help="assumed stellar metal mass fraction if absent")
+        cmd.add_argument("--dust", action="store_true", help="use per-source A_V for H-alpha and starlight")
+        cmd.add_argument("--ssp", type=Path, default=CACHE)
+    obs.add_argument("--bands", nargs="+", help="hi ha visible nir g r i J H Ks, all or auto")
+    obs.add_argument("--out", type=Path, default=Path("out"))
+    obs.add_argument("--distance", type=float, default=10, help="Mpc")
+    obs.add_argument("--pixel-pc", type=float, help="pixel size in pc, default fits ~320 pixels")
+    obs.add_argument("--beam", type=float, default=0, help="common PSF FWHM in arcsec")
+    obs.add_argument("--dv", type=float, default=5, help="channel width in km/s")
+    obs.add_argument("--sigma", type=float, default=0, help="instrumental line dispersion in km/s")
+    return parser.parse_args(argv)
+
+
+def line(data, band, args):
+    """Integrate the profile over channels spanning at least eight Gaussian widths."""
+    weights = lines.flux(data, band, args.distance)
+    if args.dust and band == "ha":
+        weights *= stars.transmission(6563.0, data["gas_av"])  # Hogg arXiv:2206.00989, Eq. 31
+    active = weights > 0
+    if not active.any():
+        active = np.ones_like(active)  # a physically dark line still has a velocity axis
+    gas = {key: data[key][active].astype(float) for key in ("vy", "temp")}
+    thermal = np.sqrt(lines.KB * gas["temp"] / lines.MH) / 1e5  # Ma et al. arXiv:2601.22656, §3.3
+    width = np.hypot(thermal, args.sigma)  # Gaussian convolution, Ma et al. §3.4
+    limit = np.max(abs(gas["vy"]) + 8 * width)  # numerical window, km/s
+    if limit / args.dv > 50_000:
+        raise ValueError("spectrum exceeds 100000 channels. Increase --dv or check velocity units")
+    n = int(np.ceil(limit / args.dv))
+    edges = np.arange(-n, n + 1) * args.dv  # uniform bins about systemic velocity zero
+    centers = (edges[1:] + edges[:-1]) / 2  # velocity samples in km/s
+    spectrum = lines.profile(gas, weights[active], edges, args.sigma)
+    return weights, centers, spectrum, None
+
+
+def observe(data, bands, args, folder):
+    """Compute all selected products on a single spatial grid and record their units."""
+    gas = any(b in ("hi", "ha") for b in bands)
+    filters = [b for b in bands if b in stars.FILTERS]
+    if filters and not args.ssp.is_file():
+        raise ValueError("missing stellar templates. Run 'python -m postprocess prepare' or set --ssp")
+    fwhm = np.deg2rad(args.beam / 3600) * args.distance * 1000  # small-angle FWHM in kpc
+    pixel = None if args.pixel_pc is None else args.pixel_pc / 1000  # pc to kpc
+    if pixel is not None and 0 < fwhm < 2 * pixel:
+        raise ValueError("beam is undersampled. Reduce --pixel-pc to at most half the FWHM")
+    edges = image.grid(data, gas, bool(filters), pixel, fwhm)
+    continuum = {}
+    if filters:
+        grid = stars.load(args.ssp)
+        continuum = stars.continuum(data, filters, grid, args.distance, args.dust)
+    meta = {"settings": vars(args), "bands": {}}
+    if "ha" in bands:
+        excluded = (data["temp"] < lines.HA_MIN) | (data["temp"] > lines.HA_MAX)
+        meta["ha_excluded_cells"] = int(excluded.sum())  # report the model's temperature cut
+    for band in bands:
+        is_line = band in ("hi", "ha")
+        weights, axis, flux, response = line(data, band, args) if is_line else continuum[band]
+        pixels = image.render(data, weights, is_line, edges, fwhm)
+        if not np.isfinite(flux).all() or not np.isfinite(pixels).all():
+            raise ValueError(f"non-finite prediction for {band}. Check units")
+        if not np.isclose(pixels.sum(), weights.sum(), rtol=1e-7, atol=0):
+            raise ValueError(f"lost flux in {band}. Check the pixel scale")
+        meta["bands"][band] = output.write(folder / f"{band}.fits", band, pixels, edges,
+                                            axis, flux, response, args)
+    (folder / "summary.json").write_text(json.dumps(meta, indent=2, default=str) + "\n")
+    output.preview(folder, bands)
+
+
+def run(args):
+    """Require an explicit selection and publish the output directory only on success."""
+    if args.action == "prepare":
+        ssp.prepare(args.ssp, args.archive)
+        print(f"Saved stellar templates to {args.ssp}")
+        return
+    if args.action == "demo":
+        if args.file.suffix != ".npz":
+            raise ValueError("choose a new .npz file")
+        data = demo.galaxy(args.seed)
+        with args.file.open("xb") as target:
+            np.savez_compressed(target, **data)
+        print(f"Saved synthetic disc to {args.file}")
+        return
+    data = inputs.read(args.file, args.profile, args.stellar_z)
+    if args.profile == "disk":
+        print("DiskGalaxy includes stars formed during the run only.")
+    if args.stellar_z is not None:
+        print(f"Assuming a uniform stellar metal mass fraction of {args.stellar_z:g}")
+    status = inputs.assess(data, args.dust)
+    for group, reason in status.items():
+        print(f"{group:8s}  {' '.join(inputs.GROUPS[group]):9s}  {reason or 'fields ready'}")
+    if args.action == "check":
+        if not args.ssp.is_file() and not status["visible"]:
+            print("Stellar templates absent. Run 'python -m postprocess prepare' before observing stars.")
+        if all(status.values()):
+            raise ValueError("no supported bands for this input")
+        return
+    bands = inputs.choose(args.bands, status)
+    for key in ("distance", "dv", "pixel_pc", "beam", "sigma"):
+        value = getattr(args, key)
+        if value is not None and (not np.isfinite(value) or value < 0 or
+                                  (value == 0 and key not in ("beam", "sigma"))):
+            raise ValueError(f"invalid --{key.replace('_', '-')} value")
+    if args.out.exists():
+        raise ValueError(f"{args.out} already exists. Set --out to a new directory")
+    print("Selected", " ".join(bands))
+    if args.dust and "ha" not in bands and not any(b in stars.FILTERS for b in bands):
+        print("Dust has no effect on the optically thin H I model.")
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=args.out.parent) as tmp:
+        folder = Path(tmp) / "products"
+        folder.mkdir()
+        observe(data, bands, args, folder)
+        folder.rename(args.out)
+    print(f"Saved {len(bands)} images and spectra to {args.out}")
+
+
+def main(argv=None):
+    """Return exit status 2 with a single warning for invalid data or options."""
+    try:
+        with np.errstate(invalid="raise", divide="raise", over="raise"):
+            run(parse(argv))
+    except (ValueError, OSError, EOFError, BadZipFile, ArithmeticError, TypeError) as exc:
+        print(f"WARNING: {exc}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

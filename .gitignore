@@ -1,0 +1,14 @@
+*.egg-info/
+__pycache__/
+.pytest_cache/
+.venv/
+.cache/
+build/
+dist/
+*.npz
+!examples/*.npz
+*.tar.gz
+*.fits
+out*/
+
+!examples/observation/*.fits

@@ -1,0 +1,62 @@
+{
+  "settings": {
+    "action": "observe",
+    "file": "examples/disc.npz",
+    "profile": "npz",
+    "stellar_z": null,
+    "dust": true,
+    "ssp": ".cache/bc03.npz",
+    "bands": [
+      "all"
+    ],
+    "out": "examples/observation",
+    "distance": 10,
+    "pixel_pc": null,
+    "beam": 8.0,
+    "dv": 5,
+    "sigma": 5.0
+  },
+  "bands": {
+    "hi": {
+      "flux": 212.22410869173325,
+      "unit": "Jy km s-1",
+      "samples": 130
+    },
+    "ha": {
+      "flux": 4.0137210330817203e-13,
+      "unit": "erg s-1 cm-2",
+      "samples": 130
+    },
+    "g": {
+      "flux": 0.11190477599365545,
+      "unit": "Jy",
+      "samples": 2003
+    },
+    "r": {
+      "flux": 0.21371109438625246,
+      "unit": "Jy",
+      "samples": 1663
+    },
+    "i": {
+      "flux": 0.3257477086352958,
+      "unit": "Jy",
+      "samples": 1783
+    },
+    "J": {
+      "flux": 0.8860657981434423,
+      "unit": "Jy",
+      "samples": 185
+    },
+    "H": {
+      "flux": 1.4138929838138776,
+      "unit": "Jy",
+      "samples": 109
+    },
+    "Ks": {
+      "flux": 1.4076543946018403,
+      "unit": "Jy",
+      "samples": 111
+    }
+  },
+  "ha_excluded_cells": 0
+}
