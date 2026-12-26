@@ -5,6 +5,13 @@
 #PBS -l wd
 #PBS -j oe
 set -eo pipefail
+# Keep a live copy on the output filesystem while PBS collects the final log.
+root=${OUT_ROOT:-.}
+mkdir -p -- "$root"
+log="$root/mockobs-${PBS_JOBID}.log"
+: >> "$log"
+exec > >(tee -a -- "$log") 2>&1
+echo "Job $PBS_JOBID    Working directory $PWD    Live log $log"
 # Match setup_gadi.sh and keep the compute node offline.
 module load python3/3.11.7
 unset PYTHONHOME PYTHONPATH VIRTUAL_ENV
@@ -12,7 +19,7 @@ set -u
 export MPLBACKEND=Agg OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
 py=.venv-gadi/bin/python
 if [[ -n "${PLOT_DIR:-}" ]]; then
-    exec "$py" -m postprocess plot "$PLOT_DIR"
+    exec "$py" -u -m postprocess plot "$PLOT_DIR"
 fi
 # Each inclination shares the same total PBS allocation.
 IFS=: read -ra angles <<< "${INCLINATION:-90}"
@@ -31,7 +38,8 @@ case "${SAMPLE:-disc}" in
             camera=(--beam "${BEAM:-8}") ;;
     *) echo "WARNING: SAMPLE must be disc or coarse" >&2; exit 2 ;;
 esac
-echo "Snapshot $input"
+out="$root/out-$PBS_JOBID"
+echo "Snapshot $input    Output $out"
 # Colon-separated lists keep qsub -v commas available for other variables.
 IFS=: read -ra bands <<< "${BANDS:-all}"
 cubes=()
@@ -45,4 +53,4 @@ if [[ "${CUBE:-}" != off ]]; then
 fi
 time "$py" -u -m postprocess observe "$input" --ncores "${PBS_NCPUS:-32}" \
     --inclination "${angles[@]}" --bands "${bands[@]}" "${cubes[@]}" --dust "${camera[@]}" --sigma 5 \
-    --out "out-$PBS_JOBID"
+    --out "$out"

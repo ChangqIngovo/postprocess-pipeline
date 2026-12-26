@@ -104,6 +104,7 @@ def observe(snapshot, bands, args, folder, grid):
     edges = image.grid(data, gas, bool(filters), pixel, fwhm, angle)
     continuum = {}
     if filters:
+        print(f"{angle:g} deg    Computing stellar spectra", flush=True)
         continuum = stars.continuum(data, filters, grid, args.distance, args.dust, args.workers)
     args.map_pixel_pc = float((edges[0][1] - edges[0][0]) * 1000)  # kpc to pc
     args.beam_pc = float(fwhm * 1000)  # physical FWHM in pc
@@ -225,6 +226,7 @@ def run(args):
     print(f"Using {views} concurrent view(s) with {workers} worker(s) per view", flush=True)
     with TemporaryDirectory(dir=args.out.parent) as tmp:
         folder = Path(tmp) / "products"
+        print(f"Temporary products {folder.resolve()}    Final output {args.out.resolve()}", flush=True)
 
         def render_view(angle):
             """Keep each view's FITS files private until the whole run succeeds."""
@@ -240,6 +242,7 @@ def run(args):
 
         for angle in parallel.map_batches(render_view, angles, views):
             print(f"Computed {angle:g} deg", flush=True)
+        print("Rendering figures", flush=True)
         plot(folder)  # Matplotlib is confined to the main thread
         folder.rename(args.out)
     print(f"Saved {len(bands)} bands at {len(angles)} inclination(s) to {args.out}")

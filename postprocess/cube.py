@@ -1,6 +1,6 @@
 """Stream spatially resolved spectra to FITS, one spectral block at a time."""
 
-from contextlib import closing
+from contextlib import closing, contextmanager
 from shutil import disk_usage
 
 import numpy as np
@@ -16,6 +16,9 @@ def _header(spatial, axis, unit):
     h.set("NAXIS3", len(axis), after="NAXIS2")
     h["BUNIT"] = (unit, "Spectral flux density per spatial pixel")
     h["CRPIX3"] = 1.0  # FITS is one-based
+    # Reserve both cards so the final checksum never grows the primary header.
+    h["CHECKSUM"] = "0" * 16
+    h["DATASUM"] = "0"
     if "DV" in h:
         h["CTYPE3"] = "VELO"
         h["CNAME3"] = "Receding velocity in the galaxy frame"
@@ -76,6 +79,15 @@ def _check(actual, reference, name):
         raise ValueError(f"{name} disagrees with the integrated observation")
 
 
+@contextmanager
+def _writing(target, angle, stage):
+    """Keep the file and write stage when NumPy reports only a byte count."""
+    try:
+        yield
+    except OSError as exc:
+        raise OSError(f"{angle:g} deg, {target}, {stage}: {exc}") from exc
+
+
 def write(path, blocks, sigma):
     """Write the cube beside a band FITS file and check its spatial integral."""
     target = path.with_name(path.stem + "_cube.fits")
@@ -87,14 +99,16 @@ def write(path, blocks, sigma):
         spatial.remove(key, ignore_missing=True)
     axis = spectrum.data.field(0)
     h = _header(spatial, axis, spectrum.header["TUNIT2"])
+    angle = h["INCLIN"]
     shape = (len(axis), *pixels.shape)  # [channel, sky height, x]
     needed = 4 * len(axis) * pixels.size  # bytes in the float32 primary array
+    print(f"{angle:g} deg    Writing {target} {shape} ({needed:,} data bytes)", flush=True)
     if needed > disk_usage(target.parent).free:
-        raise ValueError(f"insufficient space for {target.name} ({needed:,} bytes before extensions)")
+        raise ValueError(f"insufficient space for {target} ({needed:,} bytes before extensions)")
     maps = np.zeros((3, *pixels.shape)) if "DV" in h else None
     summed = np.empty(len(axis))
     count = 0
-    with closing(fits.StreamingHDU(str(target), h)) as stream:
+    with _writing(target, angle, "streaming channels"), closing(fits.StreamingHDU(str(target), h)) as stream:
         for start, block in blocks:
             stop = start + len(block)
             if start != count or stop > len(axis) or block.shape[1:] != pixels.shape:
@@ -114,15 +128,20 @@ def write(path, blocks, sigma):
             raise ValueError(f"incomplete cube in {target.name}")
 
     _check(summed, spectrum.data["FLUX"], target.name)
-    with fits.open(target, mode="update", memmap=True) as hdus:
-        hdus.append(spectrum)
-        if maps is None:
-            hdus.append(_wavelengths(axis))
-        else:
-            moments = _moments(maps, spatial)
-            _check(moments[0].data, pixels, "Moment 0")
-            for moment in moments:
-                hdus.append(moment)
-        for hdu in hdus:
+    extensions = [spectrum]
+    if maps is None:
+        extensions.append(_wavelengths(axis))
+    else:
+        moments = _moments(maps, spatial)
+        _check(moments[0].data, pixels, "Moment 0")
+        extensions.extend(moments)
+
+    # Adding an extension in update mode makes Astropy rewrite the entire cube.
+    # Update only the reserved header cards, then append the small extensions.
+    with _writing(target, angle, "primary checksum"), fits.open(target, mode="update", memmap=True) as hdus:
+        hdus[0].add_checksum()
+    with _writing(target, angle, "appending extensions"), fits.open(target, mode="append") as hdus:
+        for hdu in extensions:
             hdu.add_checksum()
+            hdus.append(hdu)
     return {"file": target.name, "shape": shape, "unit": h["BUNIT"], "bytes": target.stat().st_size}

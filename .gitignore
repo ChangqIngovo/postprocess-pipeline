@@ -11,6 +11,8 @@ dist/
 *.tar.gz
 *.fits
 out*/
+mockobs-*.log
+mockobs.o*
 
 !examples/observation/*.fits
 !examples/cubes/*.fits

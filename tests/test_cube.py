@@ -31,8 +31,13 @@ def scene(tmp_path, monkeypatch):
             "--beam", "1.2", "--sigma", "3", "--dv", "1.25"]
 
 
-def test_products(scene, tmp_path):
+def test_products(scene, tmp_path, monkeypatch):
     """Read native WCS, fluxes, sky moments and checksums from the distributed format."""
+    def forbid_rewrite(*args, **kwargs):
+        """Reject the temporary whole-file copy that failed on Gadi."""
+        pytest.fail("Extending a streamed cube must not rewrite the primary array")
+
+    monkeypatch.setattr(fits.HDUList, "_flush_resize", forbid_rewrite)
     out = tmp_path / "all"
     assert main(scene + ["--bands", "all", "--cube", "--dust", "--ncores", "8", "--out", str(out)]) == 0
     meta = json.loads((out / "summary.json").read_text())["bands"]
@@ -42,6 +47,7 @@ def test_products(scene, tmp_path):
             f.verify("exception")
             for hdu in f:
                 assert hdu.verify_checksum() == 1
+                assert hdu.verify_datasum() == 1
             h = f[0].header
             data = f[0].data.astype(float)
             image = original[0].data
@@ -125,4 +131,19 @@ def test_incomplete(scene, tmp_path, monkeypatch, capsys):
     out = tmp_path / "out"
     assert main(scene + ["--bands", "hi", "--cube", "--out", str(out)]) == 2
     assert "incomplete cube" in capsys.readouterr().err
+    assert not out.exists()
+
+
+def test_short_write(scene, tmp_path, monkeypatch, capsys):
+    """Keep write failures actionable even after the partial files are cleaned up."""
+    def fail(stream, data):
+        """Simulate a storage failure without exhausting the test filesystem."""
+        raise OSError("23253120 requested and 0 written")
+
+    monkeypatch.setattr(fits.StreamingHDU, "write", fail)
+    out = tmp_path / "out"
+    assert main(scene + ["--bands", "hi", "--cube", "-i", "0", "--out", str(out)]) == 2
+    err = capsys.readouterr().err
+    for detail in ("0 deg", "hi_cube.fits", "streaming channels", "23253120 requested and 0 written"):
+        assert detail in err
     assert not out.exists()

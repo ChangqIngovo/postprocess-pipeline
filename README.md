@@ -386,8 +386,33 @@ qsub -P PROJECT -l storage=gdata/PROJECT -v BANDS=hi:ha,INCLINATION=0:45:75:90 e
 qsub -P PROJECT -l storage=gdata/PROJECT -v CUBE=all,INCLINATION=0:45:75:90 examples/gadi.pbs
 ~~~
 
-Output goes to `out-JOBID` in the submission directory. The log reports
-elapsed wall time. Use `BEAM=0` for the native projection, or `SAMPLE=coarse`
+By default the job writes `mockobs-JOBID.log` as it runs and publishes
+`out-JOBID/` after all angles and plots succeed. Both use the full job ID,
+including `.gadi-pbs`. The live log includes the temporary directory and
+each cube's path and dimensions. The temporary products are removed on
+failure. PBS also returns the merged output and resource report to the
+submission directory as `mockobs.oNUMBER`.
+
+To put the live log and outputs on scratch while keeping the snapshot and
+stellar templates in the checkout, mount both filesystems and set `OUT_ROOT`.
+Check the project's byte and file quotas with `lquota` before submitting.
+
+~~~bash
+root="/scratch/PROJECT/$USER/mockobs"
+job=$(qsub -P PROJECT -l storage=gdata/PROJECT+scratch/PROJECT \
+    -v "OUT_ROOT=$root,CUBE=all,INCLINATION=0:45:75:90" examples/gadi.pbs)
+echo "$job"
+tail -F "$root/mockobs-$job.log"
+~~~
+
+The live file appears when the job starts. Press Ctrl+C to stop following
+the log. Inspect `$root/out-$job/` after success. The FITS writer streams the
+primary array once, updates its reserved checksum cards in place and appends
+the spectrum and other extensions. A write error gives the affected file,
+inclination and stage. Free space on a filesystem can exceed the remaining
+project quota. See the [Gadi job guide](https://handson-with-gadi.readthedocs.io/en/latest/tutorial/jobs.html).
+
+Use `BEAM=0` for the native projection, or `SAMPLE=coarse`
 for a quick 300 pc test with an 8 arcsec beam.
 
 ```bash
