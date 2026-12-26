@@ -39,23 +39,21 @@ def test_invalid(n, tmp_path, capsys):
 
 
 def test_patch():
-    """Check the packaged 1 pc sample against the generator and its H mass budget."""
-    data = inputs.read(Path(__file__).parents[1] / "examples/qed1pc")
+    """Keep the optional cutout generator consistent with its H mass budget."""
+    data = patch.patch()
     assert data["size"].size == 96 * 96 * 192
     assert_allclose(data["size"], 0.96)
     assert not any(inputs.assess(data, dust=True, inclination=45).values())
     nh = data["nhi"].astype(float) + data["nhii"]  # neutral and ionised H nuclei
     mass = nh.sum() * (PC * patch.CELL_PC)**3 * MH / MSUN  # hydrogen mass in solar masses
     assert_allclose(mass, 0.74 * 50 * (96 * patch.CELL_PC)**2, rtol=2e-7)
-    for key, expected in patch.patch().items():
-        assert_allclose(data[key], expected, rtol=1e-5, atol=1e-7)
 
 
 def test_split(tmp_path, monkeypatch):
     """Reassemble the gas grid and particle list without losing their original order."""
     monkeypatch.setattr(patch, "SHAPE", (12, 7, 11))
     directory = tmp_path / "sample"
-    assert main(["demo", str(directory), "--parts", "3", "--cell-pc", "1"]) == 0
+    assert main(["demo", str(directory), "--model", "patch", "--parts", "3", "--cell-pc", "1"]) == 0
     data = inputs.read(directory)
     for name, values in patch.patch(cell_pc=1.0).items():
         assert_array_equal(data[name], values)
@@ -85,7 +83,7 @@ def test_cli_parallel(tmp_path, monkeypatch):
     monkeypatch.setattr(patch, "SHAPE", (12, 12, 16))
     monkeypatch.setattr(plots, "plot", lambda folder: None)  # plotting tested separately
     file, ssp = tmp_path / "patch.npz", tmp_path / "ssp.npz"
-    assert main(["demo", str(file)]) == 0
+    assert main(["demo", str(file), "--model", "patch"]) == 0
     np.savez(ssp, Z=[0.01, 0.03], age=[0, 1, 14000], wave=np.linspace(3400, 25000, 217),
              sed=np.ones((2, 3, 217)))
     args = ["observe", str(file), "--bands", "all", "--ssp", str(ssp), "--dust",

@@ -210,6 +210,8 @@ def blocks(data, band, grid, distance, dust, edges, ncores=1):
             np.add.at(images.T, pixels[batch], flux)  # Fλ sum, Somerville et al. arXiv:2102.00108
         return start, images.reshape(end - start, ny, nx)
 
-    width = max(1, min(64, 262_144 // (ny * nx)))  # ≤2 MiB per slab or one large plane
-    workers = min(ncores, max(1, 8_388_608 // (ny * nx)))  # bound concurrent large images
+    # Group adjacent wavelengths so a full-disc view does not re-bin every star
+    # for only one or two channels. map_batches queues at most two slabs per worker.
+    width = max(1, min(64, 2_097_152 // (ny * nx)))  # 16 MiB per slab or one large plane
+    workers = min(ncores, max(1, 16_777_216 // (width * ny * nx)))  # ~256 MiB queued per view
     yield from map_batches(render, range(0, wave.size, width), workers)

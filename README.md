@@ -5,31 +5,37 @@ This Python pipeline projects gas cells and stellar populations along the same
 line of sight at each requested inclination. Each band yields a FITS image
 and an integrated spectrum. Add `--cube` to keep **a spectrum at every pixel**.
 
-[1 pc example (PDF)](examples/qed1pc.pdf) ·
+[Full disc at four inclinations (PDF)](examples/inclinations.pdf) ·
+[Optical light and colours (PDF)](examples/optical.pdf) ·
 [Velocity maps and pixel spectra (PDF)](examples/cubes/moments.pdf) ·
-[Input files](examples/qed1pc) ·
-[Whole spiral (PDF)](examples/inclinations.pdf) ·
 [Physical model](MODEL.md)
 
-## Start with the 1 pc sample
+## Start with the whole spiral galaxy
 
-On Gadi, use the [PBS instructions](#run-on-gadi). For a local run, the
-default example is a synthetic patch of the disc midplane. We match the
-**0.96 pc** cell width reported for the nominal 1 pc run of
-[He et al., QED VI, §2](https://arxiv.org/abs/2610.35115).
+The default example is a synthetic rotating galaxy, seen at 10 Mpc.
+The H I disc extends to 16 kpc in radius. The H II density tapers to zero
+over the outer kiloparsec, so all four spiral arms fit in the field.
+Young stars sample the H II distribution. The input is generated from
+[demo.py](postprocess/demo.py) with seed 42. It contains no QUOKKA data.
 
-| Quantity | Test patch | QED VI 1 pc run |
+![The full galaxy at four inclinations](examples/inclinations.png)
+
+| Quantity | Default full disc | Optional coarse disc |
 |---|---:|---:|
-| Grid | 96 × 96 × 192 | 1024 × 1024 × 8192 |
-| Gas cells | 1,769,472 | 8,589,934,592 |
-| Extent | 92.16 × 92.16 × 184.32 pc | ≈0.98 × 0.98 × 7.84 kpc |
+| Box size | 33.6 × 33.6 × 4.2 kpc | 33.6 × 33.6 × 4.2 kpc |
+| Cell width | 100 pc | 300 pc |
+| Grid | 336 × 336 × 42 | 112 × 112 × 14 |
+| Gas cells | 4,741,632 | 175,616 |
+| Stellar populations | 189,000 | 21,000 |
+| H I mass | 5 × 10⁹ M☉ | 5 × 10⁹ M☉ |
+| Stellar birth mass | 5 × 10¹⁰ M☉ | 5 × 10¹⁰ M☉ |
 
-The density, velocity, ionisation and 4,608 stellar populations are generated
-analytically. This test exercises the observing pipeline on a small uniform
-grid. The full simulation needs a separate memory and I/O estimate.
-Pass the **directory** `examples/qed1pc` as one snapshot. It contains four
-numbered NPZ parts. The reader checks completeness and assembles the gas
-and stellar arrays in order before calculating any line of sight.
+**On Gadi** use the [PBS instructions](#run-on-gadi). The job creates the
+100 pc snapshot on the compute node and reuses it across inclinations and
+subsequent submissions. No manual input download is needed.
+
+For a local run, use Python 3.10 or newer. Generate the input once in a
+new NPZ file. The gas example works without stellar templates.
 
 ~~~bash
 git clone https://github.com/ChangqIngovo/postprocess-pipeline.git
@@ -38,11 +44,12 @@ python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade 'pip>=23'
 python -m pip install -e '.[quokka,test]'
-python -m postprocess check examples/qed1pc --dust
-python -m postprocess observe examples/qed1pc --bands hi ha --pixel-pc 0.96 --out out-lines
+python -m postprocess demo galaxy.npz
+python -m postprocess check galaxy.npz --dust
+python -m postprocess observe galaxy.npz --bands hi ha --pixel-pc 100 --beam 5 --sigma 5 --dust --out out-lines
 ~~~
 
-Use Python 3.10 or newer. For NPZ files alone, `python -m pip install -e .`
+For NPZ files alone, `python -m pip install -e .`
 is sufficient. The gas lines work offline. For stellar light, prepare the
 [original BC03 Padova 1994 Chabrier archive](https://www.bruzual.org/bc03/Original_version_2003/bc03.models.padova_1994_chabrier_imf.tar.gz)
 once. The command downloads 71.5 MB, verifies SHA-256 and builds `.cache/bc03.npz`.
@@ -51,26 +58,22 @@ or specify `--ssp /path/to/bc03.npz` for a shared cache.
 
 ~~~bash
 python -m postprocess prepare
-python -m postprocess observe examples/qed1pc --bands all --dust --pixel-pc 0.96 --beam 0.05 --sigma 5 --ncores 4 --out out-patch
+python -m postprocess observe galaxy.npz --bands all --dust --pixel-pc 100 --beam 5 --sigma 5 --ncores 4 --out out-galaxy
 python -m pytest -q
 ~~~
 
-The example uses a common Gaussian beam of 0.05 arcsec, or 2.42 pc FWHM
-at 10 Mpc. This is a test PSF. Use `--beam 0` for an unsmoothed projection.
-The gas grid spacing, map pixel width and PSF FWHM are independent. Gas FITS
-headers give `DXMINPC` and `DXMAXPC`, and all maps give `PIXPC` and `PSFPC`.
+The default PBS camera samples the gas grid at **100 pc per pixel**.
+The 5 arcsec Gaussian beam has a **242 pc FWHM** at 10 Mpc. Use
+`--beam 0` for an unsmoothed projection. The cell width, pixel width and
+PSF FWHM are recorded separately in the FITS headers. The velocity channels
+are 5 km/s wide, with instrumental dispersion 5 km/s.
 
-![Multi-band images and spectra for the synthetic 1 pc patch](examples/qed1pc.png)
-
-To regenerate the input in a single file or in four parts, choose a new path.
-The default seed is 42. The third example uses exactly 1.00 pc cells at the
-same grid dimensions, so the physical extent also changes.
-
-```bash
-python -m postprocess demo patch.npz
-python -m postprocess demo split-patch --parts 4
-python -m postprocess demo exact.npz --cell-pc 1
-```
+Use `python -m postprocess demo galaxy43.npz --seed 43` for a new realisation.
+To split the full disc into four files, run
+`python -m postprocess demo split-disc --parts 4` and pass `split-disc` as
+one snapshot to `check` and `observe`. The reader requires all four parts.
+The smaller [300 pc fixture](examples/disc.npz) can be reproduced with
+`python -m postprocess demo coarse.npz --cell-pc 300`.
 
 ## Spectral cubes
 
@@ -81,10 +84,10 @@ spectra alone. The first command reproduces the gas example without BC03.
 The second needs the stellar templates and saves cubes only for H I, Hα and g.
 
 ~~~bash
-python -m postprocess observe examples/qed1pc --bands hi ha --cube \
-    --pixel-pc 0.96 --beam 0.05 --sigma 5 --dust --out out-lines-3d
-python -m postprocess observe examples/qed1pc --bands all --cube hi ha g \
-    --pixel-pc 0.96 --beam 0.05 --sigma 5 --dust -i 0 45 75 90 --out out-mixed
+python -m postprocess observe galaxy.npz --bands hi ha --cube \
+    --pixel-pc 100 --beam 5 --sigma 5 --dust --out out-lines-3d
+python -m postprocess observe galaxy.npz --bands all --cube hi ha g \
+    --pixel-pc 100 --beam 5 --sigma 5 --dust -i 0 45 75 90 --out out-mixed
 ~~~
 
 Each `<band>_cube.fits` holds a float32 primary array indexed in Python
@@ -103,11 +106,14 @@ Each line file also contains `MOMENT0` (integrated line flux per pixel),
 dispersion). The last two are in km/s and are NaN where the line flux is
 zero. The figure marks two sightlines on each map and plots their spectra.
 
-![H I and Hα velocity moments and individual pixel spectra at 90 degrees](examples/cubes/moments.png)
+[45° velocity maps (PDF)](examples/cubes/moments45.pdf) ·
+[90° velocity maps (PDF)](examples/cubes/moments.pdf)
+
+![H I and Hα velocity moments and individual pixel spectra at 45 degrees](examples/cubes/moments45.png)
 
 Extract the spectrum of the brightest H I pixel and a 5 × 5 aperture in the
-included edge-on example. This cube has 44 channels of width 5 km/s and
-204 × 108 spatial pixels of width 0.96 pc.
+included edge-on example. This cube has 132 channels of width 5 km/s and
+54 × 348 spatial pixels of width 100 pc including PSF padding.
 
 ~~~python
 import numpy as np
@@ -155,18 +161,6 @@ The per-view `summary.json` records `ncores` and `workers`. For a large input,
 submit fewer simultaneous angles to limit the number of projected arrays
 in memory. A 32-worker allocation does not imply a 32-fold speedup.
 
-## Whole-disc comparison
-
-The original [synthetic spiral](examples/disc.npz) is still available for
-galaxy-scale tests. Its 175,616 cells have a width of 300 pc and it contains
-21,000 stellar populations. Its H I mass of 5 billion solar masses gives
-212.224 Jy km/s at 10 Mpc. To generate another realisation use
-`python -m postprocess demo disc43.npz --model disc --seed 43`.
-
-[Optical maps (PDF)](examples/optical.pdf) ·
-[Integrated colours (CSV)](examples/colours.csv) ·
-[FITS and spectra](examples/observation)
-
 ## Choose the inclination
 
 Set `--inclination` (or `-i`) to one or more angles in degrees. The angle
@@ -174,9 +168,9 @@ is measured from the disc normal. Use 0 for face-on, 90 for edge-on
 (the default), or any intermediate value, including fractional degrees.
 
 ```bash
-python -m postprocess check examples/disc.npz -i 0 45 75 90 --dust
-python -m postprocess observe examples/disc.npz --bands hi ha -i 37.5 --out out-tilted
-python -m postprocess observe examples/disc.npz --bands all --inclination 0 45 75 90 --dust --beam 8 --sigma 5 --out out-views
+python -m postprocess check galaxy.npz -i 0 45 75 90 --dust
+python -m postprocess observe galaxy.npz --bands hi ha -i 37.5 --pixel-pc 100 --out out-tilted
+python -m postprocess observe galaxy.npz --bands all --inclination 0 45 75 90 --dust --pixel-pc 100 --beam 5 --sigma 5 --cube hi ha --out out-views
 ```
 
 A single angle writes directly to the requested folder. Multiple angles
@@ -184,13 +178,15 @@ produce `i0/`, `i45/`, `i75/` and `i90/` in this example. Each folder contains
 its own maps, spectra, summary and preview. The parent folder contains the
 comparison figures in PDF and PNG. A run with only optical bands also works.
 
-![The sample at four inclinations](examples/inclinations.png)
+[Integrated colours (CSV)](examples/colours.csv) ·
+[Edge-on FITS files and spectra](examples/observation)
 
 All columns share the same physical field of view. Each row has one colour
 scale. The line profiles in this comparison are normalised to their own peaks. The FITS spectra
 retain their physical units. At 0°, 45°, 75° and 90°, the H I flux-weighted
-velocity dispersions are 11.5, 105.2, 143.3 and 148.4 km/s, respectively.
-The integrated H I flux is 212.224 Jy km/s in every view.
+velocity dispersions are 11.6, 105.2, 143.3 and 148.3 km/s, respectively.
+The integrated H I flux is 212.224 Jy km/s in every view. The edge-on
+profile has peaks at −202.5 and +202.5 km/s.
 
 ## Optical light and colours
 
@@ -203,7 +199,7 @@ stellar light. Hα emission is a separate measurement.
 Rows show the SDSS colour composite, the g, r and i surface brightnesses,
 then g−r and r−i in AB magnitudes. Annotations marked *total* refer to
 the full aperture. For this dust-attenuated test disc the integrated g−r
-changes from 0.493 mag face-on to 0.687 mag edge-on. This depends on the
+changes from 0.493 mag face-on to 0.667 mag edge-on. This depends on the
 assumed stellar populations and dust distribution.
 
 ### Replot existing observations
@@ -331,7 +327,7 @@ stellar spectrum over the filter range and the separate response curve.
 ~~~python
 from astropy.io import fits
 
-with fits.open("out-disc/hi.fits") as hdus:
+with fits.open("examples/observation/hi.fits") as hdus:
     image = hdus[0].data
     spec = hdus["SPECTRUM"].data
     velocity = spec["VELOCITY"]  # km/s
@@ -373,13 +369,15 @@ qsub -P PROJECT -l storage=gdata/PROJECT -v INCLINATION=0:45:75:90 examples/gadi
 
 The PBS script requests 32 CPUs and 32 GB on one node, sets BLAS and
 OpenMP to one thread per worker, and passes `PBS_NCPUS` to `--ncores`.
-The default input is the 1 pc patch and the default angle is 90°.
+The walltime request is one hour. The first job creates the 96 MB input
+`.cache/disc100-s42.npz` in the checkout. Subsequent jobs reuse it.
+The default inclination is 90°.
 By default PBS makes all eight images and spectra and both gas cubes.
 Set `BANDS=hi:ha` to skip BC03 entirely. An explicit `BANDS` list gets cubes
 for every listed band unless `CUBE` selects a subset. Use colon-separated
 lists, `CUBE=off` for no cubes or `CUBE=all` for all observed bands.
-For four angles (0°, 45°, 75°, 90°), the synthetic patch produces about
-37 MB of gas cubes or 1.95 GB of cubes across all eight bands.
+For four angles (0°, 45°, 75°, 90°), allow about 216 MB for the gas cubes
+or 6.93 GB for all eight bands, in addition to maps and figures.
 
 ~~~bash
 # Gas only, no stellar cache required
@@ -389,12 +387,12 @@ qsub -P PROJECT -l storage=gdata/PROJECT -v CUBE=all,INCLINATION=0:45:75:90 exam
 ~~~
 
 Output goes to `out-JOBID` in the submission directory. The log reports
-elapsed wall time. Use `BEAM=0` for the native projection, or `SAMPLE=disc`
-to run the previous whole-disc example with its original 8 arcsec beam.
+elapsed wall time. Use `BEAM=0` for the native projection, or `SAMPLE=coarse`
+for a quick 300 pc test with an 8 arcsec beam.
 
 ```bash
 qsub -P PROJECT -l storage=gdata/PROJECT -v BEAM=0 examples/gadi.pbs
-qsub -P PROJECT -l storage=gdata/PROJECT -v SAMPLE=disc,INCLINATION=0:45:75:90 examples/gadi.pbs
+qsub -P PROJECT -l storage=gdata/PROJECT -v SAMPLE=coarse,INCLINATION=0:45:75:90 examples/gadi.pbs
 ```
 
 To regenerate figures in an existing output directory, pass its path in

@@ -1,7 +1,7 @@
 {
   "settings": {
     "action": "observe",
-    "file": "examples/disc.npz",
+    "file": ".cache/disc100-s42.npz",
     "inclination": 90.0,
     "profile": "npz",
     "stellar_z": null,
@@ -10,51 +10,81 @@
     "bands": [
       "all"
     ],
+    "cube": [
+      "hi",
+      "ha"
+    ],
+    "ncores": 32,
     "out": "examples/observation",
     "distance": 10,
-    "pixel_pc": null,
-    "beam": 8.0,
+    "pixel_pc": 100.0,
+    "beam": 5.0,
     "dv": 5,
-    "sigma": 5.0
+    "sigma": 5.0,
+    "workers": 8,
+    "map_pixel_pc": 100.00000000000142,
+    "beam_pc": 242.40684055476802,
+    "cell_min_pc": 100.0,
+    "cell_max_pc": 100.0
   },
   "bands": {
     "hi": {
-      "flux": 212.22410869173348,
+      "flux": 212.22410865529338,
       "unit": "Jy km s-1",
-      "samples": 130
+      "samples": 132,
+      "cube": {
+        "file": "../cubes/hi_cube.fits",
+        "shape": [
+          132,
+          54,
+          348
+        ],
+        "unit": "Jy",
+        "bytes": 10411200
+      }
     },
     "ha": {
-      "flux": 4.0137210240777265e-13,
+      "flux": 4.0112366520293564e-13,
       "unit": "erg s-1 cm-2",
-      "samples": 130
+      "samples": 132,
+      "cube": {
+        "file": "../cubes/ha_cube.fits",
+        "shape": [
+          132,
+          54,
+          348
+        ],
+        "unit": "erg s-1 cm-2 / (km s-1)",
+        "bytes": 10411200
+      }
     },
     "g": {
-      "flux": 0.12424115966639769,
+      "flux": 0.1264743106793325,
       "unit": "Jy",
       "samples": 2003
     },
     "r": {
-      "flux": 0.23385118735303279,
+      "flux": 0.23383216939149293,
       "unit": "Jy",
       "samples": 1663
     },
     "i": {
-      "flux": 0.35120141724524767,
+      "flux": 0.3481021725795795,
       "unit": "Jy",
       "samples": 1783
     },
     "J": {
-      "flux": 0.9092556150792208,
+      "flux": 0.8892647228416704,
       "unit": "Jy",
       "samples": 185
     },
     "H": {
-      "flux": 1.4263697851329218,
+      "flux": 1.3944958481506062,
       "unit": "Jy",
       "samples": 109
     },
     "Ks": {
-      "flux": 1.409151342097047,
+      "flux": 1.3809021857556258,
       "unit": "Jy",
       "samples": 111
     }

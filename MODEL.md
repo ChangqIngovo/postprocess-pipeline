@@ -5,33 +5,22 @@ Gas cells set the line emission. The ages, birth masses and metallicities
 of stellar populations set the continuum. This separation lets us test each
 measurement against the integrated spectrum of exactly the same sources.
 
-## 1. Two controlled inputs
+## 1. A controlled whole-galaxy input
 
-### The nominal 1 pc patch
+[demo.py](postprocess/demo.py) generates a synthetic spiral galaxy in a
+33.6 × 33.6 × 4.2 kpc box with 336 × 336 × 42 cubic gas cells. A cell
+spans 100 pc. At a distance of 10 Mpc, the default 5 arcsec Gaussian PSF
+has a physical FWHM of 242 pc. The camera samples it with 100 pc pixels.
+The optical and gas images therefore share the same angular resolution.
 
-[He et al., QED VI, §2.1–2.2, arXiv:2610.35115](https://arxiv.org/abs/2610.35115)
-describe a local region of a disc using a uniform grid with 1024² × 8192 cells.
-They quote 0.96 pc for their 1 pc run. We adopt this spacing in
-[patch.py](postprocess/patch.py) and model the central 96 × 96 × 192
-cells of a synthetic layer. The volume, thermodynamics, source catalogue
-and velocities are illustrative. The test contains no simulation data.
+The optional 300 pc model covers the same volume. Refining the grid by a
+factor of three along each axis increases the gas cell count by 27. We
+increase the number of stellar populations by nine to keep the average
+number per projected cell fixed. The default galaxy contains 162,000 old
+and 27,000 young populations. We normalise the atomic hydrogen mass to
+5 billion solar masses at both resolutions. We resample the gas fluctuations
+and stellar positions, so the two grids represent different realisations.
 
-We normalise the gas distribution to the initial gas surface density of
-50 solar masses per square parsec in QED VI and assume a hydrogen mass
-fraction of 0.74. This sets the hydrogen mass of the patch to about
-314,258 solar masses. We generate correlated density fluctuations about
-a layer with a 35 pc scale height and prescribe a local ionised region.
-We set the electron density to the proton density and assign a temperature
-to each cell. A shear flow and vertical motion make the profiles depend
-on inclination. The old and young stellar populations have assumed surface
-densities of 60 and 5 solar masses per square parsec. They provide a
-continuum test independent of the paper's stellar feedback calculation.
-Foreground dust is integrated only within the finite cutout. Each view
-projects this same volume once, without periodic replication.
-
-### The whole spiral
-
-[demo.py](postprocess/demo.py) generates a 33.6 × 33.6 × 4.2 kpc grid.
 We adopt a radial gas profile with a central depression and a squared
 hyperbolic secant vertical profile following [McMillan, arXiv:1608.00971,
 Eq. 4](https://arxiv.org/abs/1608.00971). Four logarithmic spiral arms with
@@ -41,8 +30,12 @@ We impose a flat outer rotation speed of 220 km/s and add random bulk
 motions with a dispersion of 7 km/s independently along y and z. The two peaks in the edge-on H I spectrum
 trace the approaching and receding sides of the disc.
 
-We prescribe the neutral and ionised densities separately. We place the
-young stars preferentially where the ionised density is high. The old and
+We prescribe the neutral and ionised densities separately. We truncate
+H I at 16 kpc. In the 100 pc model a half-cosine window reduces the H II
+density smoothly to zero between 15 and 16 kpc. This keeps all four arms
+inside the projected field. The original 300 pc fixture retains its extended
+ionised component, so the two examples do not form a convergence test.
+We sample the young stars in proportion to the squared H II density. The old and
 young populations have birth masses of 4.98 × 10¹⁰ and 2 × 10⁸ solar masses,
 respectively. Their joint distribution is a test input. The sample does
 not solve for the ionisation balance or conserve ionising photons.

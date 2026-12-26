@@ -24,12 +24,12 @@ def parse(argv):
     """Keep sample generation, SSP preparation, inspection and observation independent."""
     parser = Parser(prog="postprocess", description=__doc__)
     cmds = parser.add_subparsers(dest="action", required=True)
-    sample = cmds.add_parser("demo", help="generate a local 1 pc patch or the original spiral")
+    sample = cmds.add_parser("demo", help="generate a synthetic spiral galaxy with 100 pc cells")
     sample.add_argument("file", type=Path)
     sample.add_argument("--seed", type=int, default=42)
     sample.add_argument("--parts", type=int, default=1, help="write numbered NPZ parts in a new directory")
-    sample.add_argument("--model", choices=["patch", "disc"], default="patch")
-    sample.add_argument("--cell-pc", type=float, help="patch cell width in pc (QED VI default 0.96)")
+    sample.add_argument("--model", choices=["disc", "patch"], default="disc")
+    sample.add_argument("--cell-pc", type=float, help="gas cell width in pc (disc: 100 by default or 300)")
     prep = cmds.add_parser("prepare", help="cache the BC03 stellar templates")
     prep.add_argument("--archive", type=Path, help="local BC03 tar.gz for offline use")
     prep.add_argument("--ssp", type=Path, default=CACHE)
@@ -160,9 +160,7 @@ def run(args):
         from . import demo, inputs, patch
 
         if args.model == "disc":
-            if args.cell_pc is not None:
-                raise ValueError("--cell-pc is available only for the patch model")
-            data = demo.galaxy(args.seed)
+            data = demo.galaxy(args.seed, demo.CELL_PC if args.cell_pc is None else args.cell_pc)
         else:
             data = patch.patch(args.seed, patch.CELL_PC if args.cell_pc is None else args.cell_pc)
         inputs.save(args.file, data, args.parts)

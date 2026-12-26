@@ -1,7 +1,7 @@
 #!/bin/bash
 #PBS -N mockobs
 #PBS -q normal
-#PBS -l ncpus=32,mem=32GB,walltime=00:15:00
+#PBS -l ncpus=32,mem=32GB,walltime=01:00:00
 #PBS -l wd
 #PBS -j oe
 set -eo pipefail
@@ -16,13 +16,22 @@ if [[ -n "${PLOT_DIR:-}" ]]; then
 fi
 # Each inclination shares the same total PBS allocation.
 IFS=: read -ra angles <<< "${INCLINATION:-90}"
-case "${SAMPLE:-patch}" in
-    patch) input=examples/qed1pc
-           camera=(--pixel-pc 0.96 --beam "${BEAM:-0.05}") ;;
-    disc)  input=examples/disc.npz
-           camera=(--beam "${BEAM:-8}") ;;
-    *) echo "WARNING: SAMPLE must be patch or disc" >&2; exit 2 ;;
+case "${SAMPLE:-disc}" in
+    disc) input=.cache/disc100-s42.npz
+          camera=(--pixel-pc 100 --beam "${BEAM:-5}")
+          # Publish a complete snapshot even if several jobs start together.
+          if [[ ! -f "$input" ]]; then
+              mkdir -p .cache
+              tmp=$(mktemp -d .cache/disc100.XXXXXXXX)
+              trap 'rm -f "$tmp/disc.npz"; rmdir "$tmp"' EXIT
+              "$py" -u -m postprocess demo "$tmp/disc.npz"
+              ln "$tmp/disc.npz" "$input" || [[ -f "$input" ]]
+          fi ;;
+    coarse) input=examples/disc.npz
+            camera=(--beam "${BEAM:-8}") ;;
+    *) echo "WARNING: SAMPLE must be disc or coarse" >&2; exit 2 ;;
 esac
+echo "Snapshot $input"
 # Colon-separated lists keep qsub -v commas available for other variables.
 IFS=: read -ra bands <<< "${BANDS:-all}"
 cubes=()

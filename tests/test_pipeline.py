@@ -34,9 +34,9 @@ def integral(path):
 
 
 def test_example():
-    """Check the distributed example against the seed and target H I mass."""
+    """The coarse fixture and the high-resolution observation share one H I mass."""
     data = inputs.read(EXAMPLES / "disc.npz")
-    for key, values in demo.galaxy().items():
+    for key, values in demo.galaxy(cell_pc=300).items():
         assert_allclose(data[key], values, rtol=1e-5, atol=1e-7)
     folder = EXAMPLES / "observation"
     for band in inputs.BANDS:
