@@ -1,0 +1,22 @@
+#!/bin/bash
+#PBS -N science
+#PBS -q normal
+#PBS -l ncpus=4,mem=8GB,walltime=00:20:00
+#PBS -l wd
+#PBS -j oe
+set -eo pipefail
+module load python3/3.11.7
+unset PYTHONHOME PYTHONPATH VIRTUAL_ENV
+set -u
+export MPLBACKEND=Agg OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+export MPLCONFIGDIR="$PBS_JOBFS/mpl"
+py=.venv-gadi/bin/python
+if [[ ! -x "$py" ]]; then
+    py=../../.venv-gadi/bin/python  # checkout under .cache/p0-test
+fi
+root=${OUT_ROOT:-examples}
+tag=${PBS_JOBID%%.*}
+mkdir -p -- "$root/data"
+exec > >(tee -a -- "$root/data/science-$PBS_JOBID.log") 2>&1
+echo "Job $PBS_JOBID    Working directory $PWD    Commit $(git rev-parse --short HEAD)"
+"$py" -u -m examples.science --root "$root" --tag "$tag" --ncores "$PBS_NCPUS"

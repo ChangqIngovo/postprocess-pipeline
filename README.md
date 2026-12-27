@@ -39,6 +39,45 @@ new products separate from the supplied files. For instance, `demo1_i45_hi.fits`
 and `demo1_i90_hi.fits` sit side by side in `examples/data/`.
 Run `python -m postprocess plot examples --tag demo1` to redraw only that run.
 
+## Scientific figures
+
+Run from the repository root with the QUOKKA dependencies installed. The
+[figure script](examples/science.py) reads the supplied 100 pc Milky Way
+FITS files and runs two small, synthetic experiments offline. It needs no
+BC03 download or production snapshot.
+
+~~~bash
+python -m examples.science --tag sci1 --ncores 4
+~~~
+
+On Gadi, submit [science.pbs](examples/science.pbs) instead. Use the
+project that holds the checkout. The job uses four CPUs and 8 GB for up to
+20 minutes. It uses the local `.venv-gadi` or the parent repository's
+environment when running from `.cache/p0-test`.
+
+~~~bash
+job=$(qsub -P PROJECT -l storage=gdata/PROJECT examples/science.pbs)
+echo "$job"
+ls examples/png/"${job%%.*}"_*.png  # after the job finishes
+~~~
+
+Each run writes five 220 dpi PNGs to `examples/png/`, prefixed by the tag
+or numeric PBS job ID. The log is `examples/data/science-$job.log`.
+Use `--root` locally or `OUT_ROOT` on Gadi to change the output root.
+
+| Figure | Measurement |
+|---|---|
+| `galaxy` | SDSS RGB, optically thin H I and attenuated Hα at 0°, 45°, 75° and 90°. Each row shares one intensity scale. |
+| `kinematics` | Edge-on position–velocity diagrams and full-aperture line spectra. Integrating over projected X recovers the corresponding edge-on spectrum. |
+| `channels` | H I and Hα channel maps at the two H I peaks and the nearest channel to zero. Titles give the actual channel centres. |
+| `absorption` | H I loss relative to the thin prediction for a 0.96 pc synthetic patch. Both views use the same gas, 2 km/s channels, zero background and no instrumental smoothing. |
+| `calibration` | Birth-mass weights for two synthetic AMReX events and the Hα vacuum wavelength scale compared with the old 457 THz approximation. |
+
+The four patch maps and aperture spectra are saved together in
+`examples/data/<tag>_<thin or transfer>_i<angle>_hi.fits`. The patch uses
+the kinetic temperature for the spin temperature. The percentage in each
+spectrum is the loss of integrated flux over the entire aperture.
+
 ## The Milky Way from 10 Mpc
 
 The default example models how the Milky Way might look to an external

@@ -12,6 +12,7 @@ dist/
 out*/
 mockobs-*.log
 mockobs.o*
+science.o*
 examples/data/*
 examples/png/*
 !examples/data/mw300-s42.npz
