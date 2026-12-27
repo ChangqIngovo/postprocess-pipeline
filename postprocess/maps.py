@@ -76,6 +76,16 @@ def bounds(views):
     return (x - w/2, x + w/2, y - h/2, y + h/2)
 
 
+def line_scale(band, values):
+    """Share a colour scale across maps, channels or position-velocity slices."""
+    if band == "hi" and any(f.min() < 0 for f in values):
+        limit = max(abs(f).max() for f in values)
+        return "RdBu_r", Normalize(-limit, limit)
+    peak = max(f.max() for f in values) or 1
+    decades = 3.5 if band == "hi" else 5.0  # line display range in dex
+    return "inferno" if band == "hi" else "magma", LogNorm(peak / 10**decades, peak)
+
+
 def layer(views, band):
     """Return one image per angle and one quantitative colour scale per row."""
     if band == "rgb":
@@ -96,13 +106,12 @@ def layer(views, band):
         low, high = np.floor(low * 10) / 10, np.ceil(high * 10) / 10  # limits in 0.1 mag steps
         return maps, "RdYlBu_r", Normalize(low, max(low + 0.1, high)), "AB colour  [mag]"
     fluxes = [v.surface(band) for v in views]
-    peak = max(f.max() for f in fluxes) or 1
-    if band in ("hi", "ha", "xray"):
+    if band in ("hi", "ha"):
         unit = r"Jy km s$^{-1}$ arcsec$^{-2}$" if band == "hi" else r"erg s$^{-1}$ cm$^{-2}$ arcsec$^{-2}$"
-        if band == "xray":
-            return fluxes, "viridis", LogNorm(peak / 1e4, peak), unit  # four decades in surface brightness
-        decades = 3.5 if band == "hi" else 5.0  # line display range in dex
-        return fluxes, "inferno" if band == "hi" else "magma", LogNorm(peak / 10**decades, peak), unit
+        return fluxes, *line_scale(band, fluxes), unit
+    peak = max(f.max() for f in fluxes) or 1
+    if band == "xray":
+        return fluxes, "viridis", LogNorm(peak / 1e4, peak), r"erg s$^{-1}$ cm$^{-2}$ arcsec$^{-2}$"
     with np.errstate(divide="ignore", invalid="ignore"):
         mu = [-2.5 * np.log10(f / 3631.0) for f in fluxes]  # AB mag/arcsec², Hogg arXiv:2206.00989
     bright = np.floor(-2.5 * np.log10(peak / 3631.0))  # round the bright end outwards

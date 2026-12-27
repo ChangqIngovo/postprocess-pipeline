@@ -40,7 +40,7 @@ def test_photometry(grid):
 
 def test_screen(grid):
     """Attenuate individual spectra before summing, including Hα as a scalar."""
-    assert_allclose(transmission(6563, [0, 1]), [1, 0.47087035], rtol=1e-7)
+    assert_allclose(transmission(6564.614, [0, 1]), [1, 0.47097834], rtol=1e-7)
     stars = {
         "age": [1, 1],
         "star_Z": [1e-4, 1e-4],
@@ -88,3 +88,31 @@ def test_newborn(grid):
     data = dict(age=[0, 0.5, 1], star_Z=np.full(3, 1e-4, dtype="f4"), birth_mass=[1, 1, 1])
     weights = continuum(data, ["g"], grid, 1)["g"][0]
     assert_allclose(weights, [1, 1.5, 2], rtol=6e-5)  # linear in the first age interval
+
+
+@pytest.mark.parametrize("cut", [1.0, 8.0, 9.0, 12.0])
+def test_split_imf(tmp_path, grid, cut):
+    """For L = 1 + M the low-mass light per Msun is 1 + N / M."""
+    from scipy.integrate import quad
+
+    def imf(m):
+        lognormal = np.exp(-0.5 * (np.log10(min(m, 1) / 0.2) / 0.55) ** 2)
+        return lognormal / m if m < 1 else lognormal * m**-2.35
+
+    number = quad(imf, 0.08, cut, points=[1])[0]
+    formed = quad(lambda m: m * imf(m), 0.08, cut, points=[1])[0]
+    mass = np.array([0.08, 0.3, 1.0, 9.0, 20.0, 120.0])
+    sed = grid["sed"][:, :, None, :] * (1 + mass[:, None])
+    path = tmp_path / "iso.npz"
+    np.savez(path, Z=grid["Z"], age=grid["age"], wave=grid["wave"], mass=mass, sed=sed)
+    model = load(path, cut)
+    assert_allclose(model["sed"][:, :, 0], grid["sed"] * (1 + number / formed), rtol=1e-10)
+    data = {"age": [1, 1], "star_Z": [1e-4, 1e-4], "birth_mass": [50.0, 15.0], "is_single": [False, True]}
+    for weights, *_ in continuum(data, ["g", "Ks"], model, 1).values():
+        assert_allclose(weights, [50 * (1 + number / formed), 16], rtol=6e-5)
+
+
+def test_resolved_needs_isochrones(tmp_path, grid):
+    """A full-IMF SSP cannot supply a single star's spectrum."""
+    with pytest.raises(ValueError, match="per-star"):
+        load(tmp_path / "ssp.npz", 9.0)

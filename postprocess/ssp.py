@@ -7,8 +7,16 @@ from pathlib import Path
 
 import numpy as np
 
-
 SHA256 = "d7b51afa4749591d23bb7af0cfb08acc042ed1523661581d0cffa01c603dcd7b"
+
+
+def checksum(path):
+    """Identify the exact archive or stellar library used for a run."""
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as f:
+        for chunk in iter(lambda: f.read(1024**2), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def _read(stream):
@@ -38,7 +46,7 @@ def _read(stream):
 
 def build(archive, output):
     """Verify the official tarball and save sed[metallicity, age, wavelength]."""
-    if hashlib.sha256(Path(archive).read_bytes()).hexdigest() != SHA256:
+    if checksum(archive) != SHA256:
         raise ValueError("Expected the original BC03 Padova 1994 Chabrier archive (SHA256 mismatch)")
 
     models = {}
@@ -51,7 +59,7 @@ def build(archive, output):
 
     metals = sorted(models)
     sed = np.stack([models[z] for z in metals])
-    np.savez_compressed(output, age=age, Z=metals, wave=wave, sed=sed)
+    np.savez_compressed(output, age=age, Z=metals, wave=wave, sed=sed, library="BC03 Padova94 Chabrier")
 
 
 def prepare(output, archive=None):

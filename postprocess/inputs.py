@@ -64,7 +64,7 @@ def _npz(path):
         return {k: f[k] for k in f.files}
 
 
-def read(path, profile="npz", stellar_z=None):
+def read(path, profile="npz", stellar_z=None, stellar_mode="ensemble"):
     """Load physical arrays. A supplied stellar metallicity may fill a missing field."""
     if profile == "npz":
         path = Path(path)
@@ -74,7 +74,7 @@ def read(path, profile="npz", stellar_z=None):
     else:
         from . import quokka
 
-        data = quokka.load(path, profile)
+        data = quokka.load(path, profile, stellar_mode)
     if stellar_z is not None:
         if "star_Z" in data or "age" not in data:
             raise ValueError("--stellar-z requires stellar ages and no existing star_Z")
@@ -93,11 +93,11 @@ def problem(data, fields):
             return f"{name} must be a nonempty 1D array aligned with {fields[0]}"
         if a.dtype.kind not in "fiu" or not np.isfinite(a).all():
             return f"{name} must be finite and real"
-        if name in ("size", "temp", "birth_mass") and np.any(a <= 0):
+        if name in ("size", "temp", "spin_temp", "birth_mass") and np.any(a <= 0):
             return f"{name} must be positive"
         if name in ("nhi", "ne", "nhii", "star_av", "gas_av", "xray_emissivity") and np.any(a < 0):
             return f"{name} must be non-negative"
-    if "age" in fields:
+    if "age" in fields and "is_single" not in data:
         for name, low, high in [("age", 0, 20000), ("star_Z", 1e-4, 0.05)]:
             values = data[name]
             if np.any((values < low) | (values > high)):
@@ -121,7 +121,7 @@ def _screen(data, inclination):
     return ""
 
 
-def assess(data, dust=False, inclination=90):
+def assess(data, dust=False, inclination=90, hi_model="thin", spin_temp=None):
     """Only require components with nonzero coefficients in this projection."""
     view.direction(inclination)
     gas = GAS.copy()
@@ -132,7 +132,12 @@ def assess(data, dust=False, inclination=90):
     if inclination > 0:
         gas += ["gas_z", "vy"]
         stars += ["star_z"]
-    hi = problem(data, gas + ["nhi"])
+    hi_fields = gas + ["nhi"]
+    if hi_model == "transfer":
+        hi_fields += [key for key in ("gas_y", "gas_z") if key not in gas]
+        if spin_temp is None and "spin_temp" in data:
+            hi_fields.append("spin_temp")
+    hi = problem(data, hi_fields)
     ha = problem(data, gas + ["nhii", "ne"])
     if not ha and not np.any((data["temp"] >= lines.HA_MIN) & (data["temp"] <= lines.HA_MAX)):
         ha = "no cells in the H-alpha model range 500–30000 K"

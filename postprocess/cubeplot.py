@@ -30,7 +30,7 @@ def _profiles(ax, sky, view, band, hdus, flux):
     channels = np.arange(header["NAXIS3"] + 1) + 0.5  # FITS first sample starts at 0.5
     velocity = header["CRVAL3"] + (channels - header["CRPIX3"]) * header["CDELT3"]  # km/s
     x0, x1, y0, y1 = view.extent
-    points = _positions(flux)
+    points = _positions(abs(flux))
     for j, (y, x) in enumerate(points):
         pos = (x0 + (x + 0.5) * (x1-x0) / flux.shape[1], y0 + (y + 0.5) * (y1-y0) / flux.shape[0])
         # Map the centre of the sampled pixel to projected kpc.
@@ -46,7 +46,8 @@ def _profiles(ax, sky, view, band, hdus, flux):
     unit = "Jy" if band == "hi" else r"erg s$^{-1}$ cm$^{-2}$ / (km s$^{-1}$)"
     ax.set(xlabel=rf"$v_{{\rm los}}$ [{SPEED}]", ylabel=f"Flux density [{unit}]")
     ax.set_xlim(velocity[0], velocity[-1])
-    ax.set_ylim(0, ax.get_ylim()[1] * 1.6)
+    low, high = ax.get_ylim()
+    ax.set_ylim(min(0, low), high * 1.6)
     ax.ticklabel_format(axis="y", style="sci", scilimits=(-2, 3), useMathText=True)
     ax.yaxis.set_major_locator(MaxNLocator(4))
     ax.xaxis.set_minor_locator(AutoMinorLocator())
@@ -72,14 +73,18 @@ def plot(view):
         bottom = 0.99 + step * (len(bands) - 1 - i)
         with fits.open(view.path(band + "_cube")) as hdus:
             m0, m1, m2 = [hdus[f"MOMENT{j}"].data for j in range(3)]
-            m0 = np.where(np.isfinite(m0) & (m0 > 0), m0, 0)
-            peak = np.max(m0) or 1.0
-            mask = m0 <= peak * 1e-4  # suppress faint wings in the display only
+            m0 = np.where(np.isfinite(m0), m0, 0)
+            peak = np.max(abs(m0)) or 1.0
+            mask = abs(m0) <= peak * 1e-4  # suppress faint wings in the display only
             vmax = np.max(np.abs(m1[~mask & np.isfinite(m1)]), initial=1.0)
             smax = np.max(m2[~mask & np.isfinite(m2)], initial=1.0)
-            norms = LogNorm(1e-4 * peak / view.area, peak / view.area), Normalize(-vmax, vmax), Normalize(0, smax)
+            scale = peak / view.area
+            signed = np.any(m0 < 0)
+            norm = Normalize(-scale, scale) if signed else LogNorm(1e-4 * scale, scale)
+            norms = norm, Normalize(-vmax, vmax), Normalize(0, smax)
             units = (r"Jy km s$^{-1}$" if band == "hi" else r"erg s$^{-1}$ cm$^{-2}$") + r" arcsec$^{-2}$"
-            palettes = ("inferno" if band == "hi" else "magma", "RdBu_r", "viridis")
+            palette = "inferno" if band == "hi" else "magma"
+            palettes = ("RdBu_r" if signed else palette, "RdBu_r", "viridis")
             for j, values in enumerate((m0 / view.area, m1, m2)):  # per square arcsecond for M0
                 left = 0.65 + (width + 0.18) * j
                 ax = axes(fig, left, bottom, width, height)

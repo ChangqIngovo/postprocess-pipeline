@@ -18,7 +18,7 @@ from astropy import units as u
 from astropy.constants import k_B
 
 
-def load(path, profile):
+def load(path, profile, stellar_mode="ensemble"):
     """Return flat arrays for one supported QUOKKA AMReX directory."""
     if profile not in ("dtype3d", "disk"):
         raise ValueError("choose a QUOKKA profile: dtype3d or disk")
@@ -39,7 +39,7 @@ def load(path, profile):
         ds = yt.load(str(path))
         if ds.dimensionality != 3 or ds.geometry != "cartesian":
             raise ValueError("expected a 3D Cartesian plotfile")
-        return _gas(ds) if profile == "dtype3d" else _stars(ds)
+        return _gas(ds) if profile == "dtype3d" else _stars(ds, stellar_mode)
     except Exception as exc:
         # Both malformed AMReX headers and yt field errors reach the CLI here.
         raise ValueError(f"cannot read {profile} plotfile {path}: {exc}") from exc
@@ -84,16 +84,51 @@ def _gas(ds):
     return gas
 
 
-def _stars(ds):
-    """Read DiskGalaxy new-star positions, birth masses and ages only."""
+def _stars(ds, mode):
+    """Recover whole star formation events or follow the sampled stars."""
     kind = "StochasticStellarPop_particles"
     if kind not in ds.particle_types_raw:
         raise ValueError(f"missing {kind} in DiskGalaxy output")
     data = ds.all_data()
-    stars = {f"star_{a}": data[kind, f"particle_position_{a}"].to_value("kpc") for a in "xyz"}
-    # QUOKKA src/particles/particle_types.hpp:232-255 stores grams and seconds.
-    mass = data[kind, "particle_mass_at_birth"].d
-    birth = data[kind, "particle_birth_time"].d
-    stars["birth_mass"] = mass * u.g.to(u.Msun)  # He et al. arXiv:2509.18261, unit conversion
-    stars["age"] = (ds.current_time.to_value("s") - birth) * u.s.to(u.Myr)  # He et al. arXiv:2509.18261
+
+    def field(name):
+        return data[kind, "particle_" + name].d
+
+    # QUOKKA particle_types.hpp:229 and fundamental_constants.hpp:52.
+    stage = field("evolution_stage")
+    birth = field("birth_time")
+    mass = field("mass_at_birth") / 1.9884e33  # QUOKKA solar masses
+    now = ds.current_time.to_value("s")
+    low = stage == 3
+    if not np.isin(stage, [0, 1, 2, 3, 4]).all():
+        raise ValueError("unknown DiskGalaxy evolution_stage")
+
+    if mode == "ensemble":
+        # Each birth event has one or more low-mass composites. Share its
+        # initial mass among them, including the initial mass of dead stars.
+        event = np.column_stack([birth, field("birth_x"), field("birth_y"), field("birth_z")])
+        _, group = np.unique(event, axis=0, return_inverse=True)
+        group = group.ravel()
+        total = np.bincount(group, weights=mass * (stage != 4))
+        proxy = np.bincount(group, weights=mass * low)
+        if np.any((total > 0) & (proxy == 0)):
+            raise ValueError("incomplete birth event: no low-mass composite. Use --stellar-mode resolved")
+        keep = low
+        g = group[low]
+        weight = mass[low] * total[g] / proxy[g]
+    elif mode == "resolved":
+        alive = ((stage == 0) | (stage == 1)) & (now < field("death_time"))
+        keep = low | alive
+        weight = mass[keep]
+    else:
+        raise ValueError("choose ensemble or resolved stellar populations")
+
+    stars = {f"star_{a}": data[kind, f"particle_position_{a}"].to_value("kpc")[keep] for a in "xyz"}
+    stars["birth_mass"] = weight
+    stars["age"] = (now - birth[keep]) * u.s.to(u.Myr)
+    if mode == "resolved":
+        stars["is_single"] = alive[keep]
+        stars["star_id"] = field("id")[keep].astype(np.int64)
+        stars["star_cpu"] = field("cpu")[keep].astype(np.int64)
+        stars["evolution_stage"] = stage[keep].astype(int)
     return stars

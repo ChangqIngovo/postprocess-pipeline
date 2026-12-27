@@ -7,8 +7,13 @@ from .parallel import map_batches
 PC = 3.085677581491367e18  # cm
 MSUN = 1.98841e33  # g
 MH = 1.673773e-24  # g per H atom, QUOKKA thermophotochemistry_handwritten/network.hpp
+HI_MASS = 2.356e5  # Msun per (Jy km/s Mpc²), Jones et al. arXiv:1802.00053, Eq. 1
 KB = 1.380649e-16  # erg/K
 PLANCK = 6.62607015e-27  # erg s
+# SDSS vacuum reference for the unresolved H-alpha line (not the air wavelength).
+# https://www.sdss4.org/dr16/spectro/spectro_basics/
+HA_REST_AA = 6564.614
+HA_REST_HZ = 299_792_458.0 / (HA_REST_AA * 1e-10)  # exact c in m/s
 XRAY_MIN = 1e5  # K, minimum temperature of an emitting hot cell
 HA_MIN, HA_MAX = 500.0, 30_000.0  # K, our warm-gas selection
 
@@ -26,7 +31,7 @@ def ha_coefficient(temp):
     t4 = temp / 1e4  # temperature in units of 10⁴ K
     alpha = 1.17e-13 * t4 ** (-0.942 - 0.031 * np.log(t4))
     # Huang et al. arXiv:2511.05056, Eq. 1, in cm³/s.
-    return alpha * PLANCK * 457e12  # photon energy times recombination coefficient, Eq. 5
+    return alpha * PLANCK * HA_REST_HZ  # photon energy times recombination coefficient
 
 
 def flux(data, band, distance):
@@ -41,7 +46,7 @@ def flux(data, band, distance):
     volume = (np.asarray(data["size"], dtype=float) * PC) ** 3  # cm³ per cube
     if band == "hi":
         mass = data["nhi"] * volume * MH / MSUN  # H I only, in solar masses
-        return mass / (2.356e5 * distance**2)  # Jones et al. arXiv:1802.00053, Eq. 1
+        return mass / (HI_MASS * distance**2)
     if band != "ha":
         raise ValueError("The line band must be 'hi' or 'ha'.")
 
@@ -50,9 +55,18 @@ def flux(data, band, distance):
     energy = np.zeros_like(temp)
     energy[warm] = ha_coefficient(temp[warm])
     luminosity = energy * data["ne"] * data["nhii"] * volume
-    # Volume-integrated erg/s at 457 THz, Huang et al. arXiv:2511.05056, Eq. 5.
+    # Volume-integrated erg/s, Huang et al. arXiv:2511.05056, Eq. 5.
     area = 4 * np.pi * (distance * 1e6 * PC) ** 2  # cm² at the observer
     return luminosity / area  # Bromm & Yoshida arXiv:1102.4638, Eq. 5 integrated over ν
+
+
+def velocity_edges(velocity, width, dv):
+    """Cover all line centres and eight Gaussian widths on either side."""
+    limit = np.max(abs(velocity) + 8 * width)
+    if limit / dv > 50_000:
+        raise ValueError("spectrum exceeds 100000 channels. Increase --dv or check velocity units")
+    n = int(np.ceil(limit / dv))
+    return np.arange(-n, n + 1) * dv
 
 
 def kinematics(data, weights, edges, sigma_inst):

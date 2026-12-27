@@ -5,13 +5,20 @@
     "inclination": 0.0,
     "profile": "npz",
     "stellar_z": null,
+    "stellar_mode": "ensemble",
+    "individual_mass": 9.0,
+    "hi_model": "thin",
+    "spin_temp": null,
+    "hi_background": null,
+    "hi_turbulence": 0.0,
+    "hi_rays": 8,
     "dust": true,
     "ssp": ".cache/bc03.npz",
     "bands": [
       "all"
     ],
     "cube": [],
-    "ncores": 32,
+    "ncores": 4,
     "out": "examples/data",
     "distance": 10,
     "pixel_pc": 100.0,
@@ -20,7 +27,8 @@
     "sigma": 5.0,
     "target": "Milky Way (mock)",
     "model": "milky-way-v1",
-    "workers": 8,
+    "library": "BC03 Padova94 Chabrier",
+    "workers": 1,
     "map_pixel_pc": 100.00000000000142,
     "beam_pc": 242.40684055476802,
     "cell_min_pc": 100.0,
@@ -34,37 +42,37 @@
       "samples": 46
     },
     "ha": {
-      "flux": 1.6926018812272383e-11,
+      "flux": 1.692722876922286e-11,
       "unit": "erg s-1 cm-2",
       "samples": 46
     },
     "g": {
-      "flux": 1.0946469574407987,
+      "flux": 1.0946060717191193,
       "unit": "Jy",
       "samples": 2003
     },
     "r": {
-      "flux": 1.7963120946905695,
+      "flux": 1.7962602259881382,
       "unit": "Jy",
       "samples": 1663
     },
     "i": {
-      "flux": 2.3665257480331072,
+      "flux": 2.36647114438325,
       "unit": "Jy",
       "samples": 1783
     },
     "J": {
-      "flux": 3.8242897289612907,
+      "flux": 3.824247894951654,
       "unit": "Jy",
       "samples": 185
     },
     "H": {
-      "flux": 4.670937693140036,
+      "flux": 4.670904660576657,
       "unit": "Jy",
       "samples": 109
     },
     "Ks": {
-      "flux": 3.7920956262717227,
+      "flux": 3.7920779710156767,
       "unit": "Jy",
       "samples": 111
     },

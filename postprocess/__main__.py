@@ -44,6 +44,18 @@ def parse(argv):
                          metavar="DEG", help="inclinations in degrees, 0 face-on to 90 edge-on (default)")
         cmd.add_argument("--profile", choices=["npz", "disk", "dtype3d"], default="npz")
         cmd.add_argument("--stellar-z", type=float, help="assumed stellar metal mass fraction if absent")
+        cmd.add_argument(
+            "--stellar-mode",
+            choices=["ensemble", "resolved"],
+            default="ensemble",
+            help="DiskGalaxy birth populations or individual stars and low-mass composites",
+        )
+        cmd.add_argument("--individual-mass", type=float, default=9.0, help="QUOKKA single-star threshold in Msun")
+        cmd.add_argument("--hi-model", choices=["thin", "transfer"], help="H I mass tracer or 21 cm transfer")
+        cmd.add_argument("--spin-temp", type=float, help="uniform H I spin temperature in K")
+        cmd.add_argument("--hi-background", type=float, help="background brightness in K (default 2.725)")
+        cmd.add_argument("--hi-turbulence", type=float, default=0.0, help="H I turbulent dispersion in km/s")
+        cmd.add_argument("--hi-rays", type=int, default=8, help="rays per finest cell in tilted H I views")
         cmd.add_argument("--dust", action="store_true", help="use foreground extinction for H-alpha and starlight")
         cmd.add_argument("--ssp", type=Path, default=CACHE)
     obs.add_argument("--bands", nargs="+", help="hi ha visible nir g r i J H Ks xray, all or auto")
@@ -59,35 +71,60 @@ def parse(argv):
     return parser.parse_args(argv)
 
 
+def hi_options(args, data):
+    """Choose a mass diagnostic or a background-subtracted observation."""
+    specified = args.spin_temp is not None or args.hi_background is not None
+    if args.hi_model is None:
+        volume = "gas_y" in data and "gas_z" in data and not hasattr(args, "model")
+        args.hi_model = "transfer" if volume or specified or "spin_temp" in data else "thin"
+    if not math.isfinite(args.hi_turbulence) or args.hi_turbulence < 0:
+        raise ValueError("--hi-turbulence must be finite and non-negative")
+    if args.hi_model == "thin":
+        if specified:
+            raise ValueError("--spin-temp and --hi-background require --hi-model transfer")
+        print("H I    optically thin mass tracer, no self-absorption")
+        if "gas_y" not in data or "gas_z" not in data:
+            print("21 cm transfer requires gas_x, gas_y and gas_z.")
+        return
+    if args.hi_background is None:
+        args.hi_background = 2.725  # local CMB, Fixsen 2009
+    if not math.isfinite(args.hi_background) or args.hi_background < 0 or args.hi_rays < 1:
+        raise ValueError("use a non-negative --hi-background and positive --hi-rays")
+    if args.spin_temp is not None and (not math.isfinite(args.spin_temp) or args.spin_temp <= 0):
+        raise ValueError("--spin-temp must be finite and positive")
+    args.spin_source = "spin_temp" if "spin_temp" in data else "temp"
+    if args.spin_temp is not None:
+        args.spin_source = "uniform"
+    print(f"H I    21 cm transfer, Ts from {args.spin_source}, background {args.hi_background:g} K")
+
+
 def line(data, band, args):
     """Integrate the profile over channels spanning at least eight Gaussian widths."""
     import numpy as np
+
     from . import lines
 
     weights = lines.flux(data, band, args.distance)
     if args.dust and band == "ha":
         from .stars import transmission
 
-        weights *= transmission(6563.0, data["gas_av"])  # Hogg arXiv:2206.00989, Eq. 31
+        weights *= transmission(lines.HA_REST_AA, data["gas_av"])  # CCM89 at line centre
     active = weights > 0
     if not active.any():
         active = np.ones_like(active)  # a physically dark line still has a velocity axis
     gas = {key: data[key][active].astype(float) for key in ("vy", "temp")}
     thermal = np.sqrt(lines.KB * gas["temp"] / lines.MH) / 1e5  # Ma et al. arXiv:2601.22656, §3.3
-    width = np.hypot(thermal, args.sigma)  # Gaussian convolution, Ma et al. §3.4
-    limit = np.max(abs(gas["vy"]) + 8 * width)  # numerical window, km/s
-    if limit / args.dv > 50_000:
-        raise ValueError("spectrum exceeds 100000 channels. Increase --dv or check velocity units")
-    n = int(np.ceil(limit / args.dv))
-    edges = np.arange(-n, n + 1) * args.dv  # uniform bins about systemic velocity zero
+    sigma = math.hypot(args.sigma, args.hi_turbulence) if band == "hi" else args.sigma
+    edges = lines.velocity_edges(gas["vy"], np.hypot(thermal, sigma), args.dv)
     centers = (edges[1:] + edges[:-1]) / 2  # velocity samples in km/s
-    spectrum = lines.profile(gas, weights[active], edges, args.sigma, args.workers)
-    return weights, centers, spectrum, edges
+    spectrum = lines.profile(gas, weights[active], edges, sigma, args.workers)
+    return weights, centers, spectrum, edges, sigma
 
 
 def observe(snapshot, bands, args, folder, grid):
     """Compute all selected products on a single spatial grid and record their units."""
     import numpy as np
+
     from . import image, lines, output, stars, view
 
     has_lines = any(b in ("hi", "ha") for b in bands)
@@ -120,9 +157,15 @@ def observe(snapshot, bands, args, folder, grid):
     if "xray" in bands:
         args.xray_model = "input" if "xray_emissivity" in data else "H free-free"
     for band in bands:
+        path = folder / f"{band}.fits"
+        if band == "hi" and args.hi_model == "transfer":
+            from . import hi
+
+            meta["bands"][band] = hi.observe(snapshot, data, edges, fwhm, args, path)
+            continue
         is_line = band in ("hi", "ha")
         if is_line:
-            weights, axis, flux, velocity_edges = line(data, band, args)
+            weights, axis, flux, velocity_edges, line_sigma = line(data, band, args)
             response = None
         elif band == "xray":
             weights = lines.xray(data, args.distance)
@@ -134,14 +177,13 @@ def observe(snapshot, bands, args, folder, grid):
             raise ValueError(f"non-finite prediction for {band}. Check units")
         if not np.isclose(pixels.sum(), weights.sum(), rtol=1e-7, atol=0):
             raise ValueError(f"lost flux in {band}. Check the pixel scale")
-        path = folder / f"{band}.fits"
         product = output.write(path, band, pixels, edges, axis, flux, response, args)
         meta["bands"][band] = product
         if band in args.cube:
             from . import cube, ppv
 
             if is_line:
-                blocks = ppv.blocks(data, weights, edges, velocity_edges, args.sigma, angle, args.workers)
+                blocks = ppv.blocks(data, weights, edges, velocity_edges, line_sigma, angle, args.workers)
             else:
                 blocks = stars.blocks(data, band, grid, args.distance, args.dust, edges, args.workers)
             sigma = image._sigma(fwhm) / (edges[0][1] - edges[0][0])  # spatial PSF in pixels
@@ -180,7 +222,9 @@ def run(args):
 
     if args.action == "observe":
         parallel.check_cores(args.ncores)
-    data = inputs.read(args.file, args.profile, args.stellar_z)
+    if args.stellar_mode == "resolved" and args.profile != "disk":
+        raise ValueError("--stellar-mode resolved requires --profile disk")
+    data = inputs.read(args.file, args.profile, args.stellar_z, args.stellar_mode)
     if "model" in data:
         from . import demo
         if data["model"].size == 1 and data["model"].item() == demo.MODEL:
@@ -188,20 +232,27 @@ def run(args):
             args.model = demo.MODEL
             print(f"Target    {args.target}")
     if args.profile == "disk":
-        print("DiskGalaxy includes stars formed during the run only.")
+        print(f"DiskGalaxy    {args.stellar_mode}, stars formed during the run only")
+    if "nhi" in data:
+        hi_options(args, data)
     if args.stellar_z is not None:
         print(f"Assuming a uniform stellar metal mass fraction of {args.stellar_z:g}")
     angles = list(dict.fromkeys(args.inclination))
     common = dict.fromkeys(inputs.GROUPS, "")
     for angle in angles:
-        status = inputs.assess(data, args.dust, angle)
+        status = inputs.assess(data, args.dust, angle, args.hi_model, args.spin_temp)
         print(f"Inclination {angle:g} deg")
         for group, reason in status.items():
             print(f"{group:8s}  {' '.join(inputs.GROUPS[group]):9s}  {reason or 'fields ready'}")
             if reason and not common[group]:
                 common[group] = reason if reason == inputs.NO_HOT else f"{angle:g} deg, {reason}"
     if args.action == "check":
-        if not args.ssp.is_file() and not common["visible"]:
+        if args.stellar_mode == "resolved" and not common["visible"]:
+            from . import stars
+
+            grid = stars.load(args.ssp, args.individual_mass)
+            stars._sources(data, grid, 1.0, False)
+        elif not args.ssp.is_file() and not common["visible"]:
             print("Stellar templates absent. Run 'python -m postprocess prepare' before observing stars.")
         if all(common.values()):
             raise ValueError("no supported bands common to these views")
@@ -228,16 +279,20 @@ def run(args):
         raise ValueError(f"{args.out} already exists. Set --out to a new directory")
     print("Selected", " ".join(bands))
     if args.dust and bands == ["hi"]:
-        print("Dust has no effect on the optically thin H I model.")
+        print("Dust has no effect on the H I line.")
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    from .plots import plot
     from . import stars
+    from .plots import plot
 
     grid = None
     if any(b in stars.FILTERS for b in bands):
-        if not args.ssp.is_file():
-            raise ValueError("missing stellar templates. Run 'python -m postprocess prepare' or set --ssp")
-        grid = stars.load(args.ssp)  # one shared, read-only SSP library for all views
+        cut = args.individual_mass if args.stellar_mode == "resolved" else None
+        grid = stars.load(args.ssp, cut)
+        args.library = grid["library"]
+        if args.profile == "disk":
+            from .ssp import checksum
+
+            args.ssp_sha256 = checksum(args.ssp)
 
     views = min(len(angles), args.ncores, 4)  # bound simultaneous projected grids
     workers = args.ncores // views  # split a single budget across the active views

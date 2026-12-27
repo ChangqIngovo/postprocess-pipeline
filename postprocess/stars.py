@@ -1,5 +1,7 @@
 """Stellar continuum and photon-counting photometry for a local galaxy."""
 
+from pathlib import Path
+
 import numpy as np
 from astropy import units as u
 from scipy.interpolate import RegularGridInterpolator, interp1d
@@ -17,31 +19,70 @@ FILTERS = {
 LSUN = 3.826e33  # erg/s, Bruzual & Charlot, GALAXEV manual §3.3
 
 
-def load(path):
-    """Read SSP spectra in Lsun/Å per formed Msun on a (Z, Myr, Å) grid."""
-    keys = ("Z", "age", "wave", "sed")
+def load(path, mass_cut=None):
+    """Read population spectra or isochrones indexed by initial stellar mass."""
+    if not Path(path).is_file():
+        if mass_cut is not None:
+            raise ValueError("resolved stars require --ssp with single-star isochrones")
+        raise ValueError("missing stellar templates. Run 'python -m postprocess prepare' or set --ssp")
+    axes = ("Z", "age", "wave") if mass_cut is None else ("Z", "age", "mass", "wave")
+    keys = (*axes, "sed")
     src = np.load(path, allow_pickle=False)
     if not isinstance(src, np.lib.npyio.NpzFile):
         raise ValueError("Supply an SSP grid in NPZ format.")
     with src:
+        if mass_cut is not None and "mass" not in src.files:
+            raise ValueError("resolved stars require --ssp with initial mass and per-star spectra")
         if not set(keys).issubset(src.files):
-            raise ValueError("SSP grid requires Z, age, wave and sed.")
+            raise ValueError("stellar grid requires " + ", ".join(keys))
         grid = {key: src[key] for key in keys}
+        library = str(src["library"].item()) if "library" in src.files else Path(path).name
 
     for key, a in grid.items():
         if a.dtype.kind not in "iuf" or not np.isfinite(a).all():
             raise ValueError(f"SSP {key} must contain finite real numbers.")
-    for key in keys[:3]:
+    for key in axes:
         a = grid[key].astype(float, copy=False)
         if a.ndim != 1 or a.size < 2 or np.any(np.diff(a) <= 0):
             raise ValueError(f"SSP {key} must be strictly increasing.")
         if a[0] < 0 or (key != "age" and a[0] == 0):
             raise ValueError(f"Invalid lower bound for SSP {key}.")
         grid[key] = a
-    shape = tuple(grid[key].size for key in keys[:3])
+    shape = tuple(grid[key].size for key in axes)
     if grid["sed"].shape != shape or np.any(grid["sed"] < 0):
-        raise ValueError("SSP sed must be non-negative with shape (nZ, nAge, nWave).")
+        raise ValueError(f"stellar sed must be non-negative with shape {shape}")
+    if mass_cut is not None:
+        _split_imf(grid, mass_cut)
+    grid["library"] = library
     return grid
+
+
+def _split_imf(grid, cut):
+    """Integrate the QUOKKA Chabrier IMF only below the single-star threshold."""
+    mass, sed = grid["mass"], grid["sed"]
+    if not 1 <= cut < 120 or mass[0] > 0.08 or mass[-1] < 120:
+        raise ValueError("isochrones must cover 0.08-120 Msun with a split in [1, 120)")
+
+    # Integrate dN/dln M over each linear mass interpolation interval.
+    edges = np.unique(np.r_[0.08, 1.0, mass[(mass > 0.08) & (mass < cut)], cut])
+    lo, hi = np.log(edges[:-1, None]), np.log(edges[1:, None])
+    nodes, weights = np.polynomial.legendre.leggauss(12)
+    m = np.exp((lo + hi + (hi - lo) * nodes) / 2)
+    normal = np.exp(-0.5 * (np.log10(m / 0.2) / 0.55) ** 2)
+    join = np.exp(-0.5 * (np.log10(1 / 0.2) / 0.55) ** 2)
+    counts = weights * (hi - lo) / 2 * np.where(m < 1, normal, join * m**-1.35)
+    k = np.searchsorted(mass, m)
+    frac = (m - mass[k - 1]) / (mass[k] - mass[k - 1])
+    w = np.zeros_like(mass)
+    np.add.at(w, k - 1, counts * (1 - frac))
+    np.add.at(w, k, counts * frac)
+
+    # Row zero is per formed low-mass Msun. All other rows are per star.
+    low = np.einsum("zamw,m->zaw", sed, w / (w @ mass))
+    first = np.searchsorted(mass, cut, side="right") - 1
+    grid["mass"] = np.r_[0.0, mass[first:]]
+    grid["sed"] = np.concatenate([low[:, :, None, :], sed[:, :, first:]], axis=2)
+    grid["mass_cut"] = cut
 
 
 def _curve(wave):
@@ -84,8 +125,9 @@ def _model(grid, response):
     wave = np.union1d(native, response.wavelength)
     sed = interp1d(source, grid["sed"], copy=False, assume_sorted=True)(wave)
     axes = np.log10(grid["Z"]), _age(grid["age"], grid["age"])
-    # Our interpolation is bilinear in log Z and log age, keeping Lλ linear.
-    # Keep the wavelengths of each SSP together in memory for all workers.
+    if "mass" in grid:
+        axes += (grid["mass"],)
+    # Interpolate Lλ linearly in log Z, log age and, for single stars, mass.
     return wave, RegularGridInterpolator(axes, np.ascontiguousarray(sed), bounds_error=True)
 
 
@@ -111,6 +153,14 @@ def _sources(data, grid, distance, dust):
         stars[key] = np.clip(stars[key], axis[0], axis[-1])  # boundary roundoff only
 
     points = np.column_stack((np.log10(stars["star_Z"]), _age(stars["age"], grid["age"])))
+    if "is_single" in data:
+        if "mass" not in grid:
+            raise ValueError("resolved stars require a mass-indexed isochrone grid")
+        single = np.asarray(data["is_single"], dtype=bool)
+        if np.any((mass[single] < grid["mass_cut"]) | (mass[single] > 120)):
+            raise ValueError("individual star outside the adopted IMF mass range")
+        points = np.column_stack((points, np.where(single, mass, 0.0)))
+        mass = np.where(single, 1.0, mass)
     # These coordinates match the interpolation axes in _model().
     scale = mass * LSUN / (4 * np.pi * (distance * u.Mpc.to(u.cm)) ** 2)
     # Formed-mass weighting, Bruzual & Charlot arXiv:astro-ph/0309134, Eq. 1.
@@ -157,8 +207,8 @@ def _band(grid, response, points, scale, av, ncores):
 def continuum(data, bands, grid, distance, dust=False, ncores=1):
     """Return each band's stellar Jy, Å, summed Fλ (erg/s/cm²/Å) and response.
 
-    Star particles represent coeval populations with initial mass in Msun,
-    age in Myr and absolute metallicity. Distance is in Mpc. Fλ is the
+    Populations and individual stars use initial mass in Msun, age in Myr
+    and absolute metallicity. Distance is in Mpc. Fλ is the
     spectrum reaching the observer before multiplication by the filter.
     """
     from speclite.filters import load_filter

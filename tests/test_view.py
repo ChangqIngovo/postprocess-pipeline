@@ -38,7 +38,7 @@ def test_batch(tmp_path):
     """Check FITS coordinates, velocity centroids and conservation at three tilts."""
     file, out = tmp_path / "cell.npz", tmp_path / "views"
     np.savez(file, **source())
-    assert main(["observe", str(file), "--bands", "hi", "ha", "--dv", "1",
+    assert main(["observe", str(file), "--bands", "hi", "ha", "--hi-model", "thin", "--dv", "1",
                  "--inclination", "90", "0", "37.5", "--out", str(out)]) == 0
     totals = []
     for angle in (0, 37.5, 90):
